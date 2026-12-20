@@ -22,7 +22,7 @@ jobs:
           V=$(cat ci/TAKT_VERSION)
           JIELI_TOOLCHAIN="$HOME/.jieli/toolchain" AC79_SDK="$PWD/ci/sdk" FM1_LOADER="$PWD/ci/ota.bin" \
             python3 tools/build_takt.py "$V" | tee build/build.log
-          "$HOME/.jieli/toolchain/common/bin/objdump" -t build/takt.elf | grep -E " (ui_rescue|bootguard)$" | tee -a build/build.log
+          "$HOME/.jieli/toolchain/common/bin/objdump" -t build/takt.elf | grep -E "ui_rescue|bootguard" | tee -a build/build.log || true
           "$HOME/.jieli/toolchain/common/bin/objdump" -h build/takt.elf | tee -a build/build.log
       - name: Build the web installer
         run: |
