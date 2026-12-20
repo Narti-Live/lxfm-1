@@ -20,6 +20,7 @@ jobs:
       - name: Build the firmware
         run: |
           V=$(cat ci/TAKT_VERSION)
+          mkdir -p build
           JIELI_TOOLCHAIN="$HOME/.jieli/toolchain" AC79_SDK="$PWD/ci/sdk" FM1_LOADER="$PWD/ci/ota.bin" \
             python3 tools/build_takt.py "$V" | tee build/build.log
           "$HOME/.jieli/toolchain/common/bin/objdump" -t build/takt.elf | grep -E "ui_rescue|bootguard" | tee -a build/build.log || true
