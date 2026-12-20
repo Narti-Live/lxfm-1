@@ -1,0 +1,665 @@
+/* ------------------------------------------------------------------ the synths, genre by genre
+ * SYN B is the bass (the T-8: one voice, accent, slide); SYN A the part above it (the Nyx: two voices).
+ *   HYPNO    bass rolls the 16ths after the kick on the root; the lead is a short motif (3 or 5 steps) turning
+ *            against the bar.
+ *   PEAK     driving off-beat bass or acid (Tresor's 303 lineage); dark stabs on the off-beat 8ths.
+ *   DUB      a deep sub, long notes; minor-7 chord stabs on syncopated steps, repeated, for the delays.
+ *   MINIMAL  one repeating note, space; a few high pings.
+ *   ELECTRO  an arpeggiated 303 bass locked to the moving kick, octave leaps; cold minor-7 stabs / a sparse
+ *            16th figure.
+ *   HOUSE    the off-beat bass with pick-ups; a chord stab on the first off-beat of each bar (the deep house way).
+ *   BREAKS   long bass notes on the break's kicks (a reese's job); syncopated rave stabs in fifths.
+ *   GROOVE   a simple bass locked to the kick and congas, funk octave pops; one 7th or 9th chord chopped short
+ *            on the syncopations (hardgroove keeps melody minimal).
+ * Like the drums, each line is made several times and the one furthest from the line playing kept. */
+
+static void tk_note(tk_mstep_t *m, uint32_t deg, int32_t oct, uint32_t gate, uint32_t prio, uint32_t prob)
+{
+    m->on = 1;
+    m->deg = (uint8_t)(deg > 13u ? 13u : deg);
+    m->oct = (int8_t)oct;
+    m->gate = (uint8_t)gate;
+    m->prio = (uint8_t)(prio > 255u ? 255u : prio);
+    m->prob = (uint8_t)(prob > 255u ? 255u : prob);
+    m->acc = (uint8_t)(55u + tk_rr(200u));          /* accents arrive as energy rises */
+    m->sld = (uint8_t)(70u + tk_rr(185u));
+    m->jmp = (uint8_t)(120u + tk_rr(135u));
+    m->chord = 0;
+}
+/* degrees the dark way: the root most, then the fifth (4), the minor third (2), the seventh (6), the 2nd / 4th
+ * rarely (the scale decides what they are: G minor by default) */
+static uint32_t tk_deg(void)
+{
+    static const uint8_t W[16] = {0, 0, 0, 0, 0, 4, 4, 4, 2, 2, 6, 6, 7, 1, 3, 5};
+    return tk_pick(W, 16u);
+}
+static void stab(tk_mstep_t *m, uint32_t deg, uint32_t chord, uint32_t gate, uint32_t prio)
+{
+    tk_note(m, deg, 0, gate, prio, 235u);
+    m->chord = (uint8_t)chord;
+    m->sld = 255u;                                  /* chords never slide */
+}
+
+/* The cell engine, after the Max for Live sequencer you gave me (Sting 2): no figures taken from records. A line is a
+ * cell of 16 steps (in HYPNO a short cell of 3, 5, 6 or 7 steps that turns against the bar) built the way that
+ * device builds one:
+ *   - a small POOL of notes from the scale (the root counted twice, one to three other degrees);
+ *   - DENSITY: how many steps sound, their places drawn without repeats (an urn), each filled with a note drawn
+ *     from the pool (the scramble);
+ *   - GATES from a few lengths (short, mid, long, tied), OCTAVE jumps, ACCENTS on their own urn, SLIDES;
+ * and then TAKT's own layer: the first places drawn are the core, the rest come in as melody ENERGY (K3) rises;
+ * accents, slides and octave jumps arrive with energy too. The cell repeats over the four bars, and bars 3-4 are
+ * the line's answer (not in HYPNO, where it just turns). */
+typedef struct {
+    uint8_t pal[6];                                 /* degrees the pool is drawn from (the root added twice) */
+    uint8_t extra_lo, extra_hi;                     /* other degrees in the pool */
+    uint8_t dens_lo, dens_hi;                       /* sounding steps of 16 */
+    uint8_t jump, slide;                            /* % of notes that may jump an octave / slide */
+    uint8_t gate_lo, gate_hi;                       /* quarter steps */
+    uint8_t chord;                                  /* % of notes played as a chord (the Nyx's second voice) */
+} sting_t;
+static const sting_t STING_LEAD[TK_NSTYLE] = {
+    {{4, 6, 2, 7, 4, 9}, 1, 1, 2, 3, 10, 5, 2, 4, 0},     /* HYPNO: a tiny pool, a short cell */
+    {{1, 4, 6, 2, 7, 4}, 1, 2, 4, 6, 25, 10, 1, 3, 10},    /* PEAK */
+    {{4, 6, 3, 2, 6, 4}, 1, 2, 2, 4, 5, 0, 6, 12, 60},     /* DUB: few, long, chords */
+    {{4, 7, 6, 9, 11, 4}, 1, 2, 2, 4, 20, 0, 4, 10, 0},    /* MINIMAL: pings */
+    {{2, 4, 6, 9, 7, 3}, 2, 3, 5, 7, 30, 10, 1, 2, 15},    /* ELECTRO */
+    {{2, 4, 5, 6, 3, 4}, 1, 3, 3, 6, 10, 5, 1, 4, 45},     /* HOUSE */
+    {{4, 6, 3, 2, 7, 4}, 1, 2, 4, 6, 25, 10, 1, 3, 20},    /* BREAKS */
+    {{6, 4, 2, 8, 3, 6}, 1, 2, 2, 4, 15, 0, 1, 2, 70},     /* GROOVE: a few short stabs, 7ths and 9ths */
+    {{2, 4, 6, 8, 5, 3}, 1, 2, 2, 4, 5, 5, 2, 8, 65},      /* DEEP: few notes, warm 7th / 9th chords, some long */
+    {{2, 4, 6, 3, 5, 4}, 1, 2, 2, 3, 0, 20, 8, 16, 50},    /* (TRIP has its own: tr_lead) */
+};
+static const sting_t STING_BASS[TK_NSTYLE] = {
+    {{4, 6, 3, 4, 6, 7}, 0, 1, 6, 9, 20, 15, 1, 2, 0},     /* HYPNO: the root rolling, now and then a fifth */
+    {{1, 4, 6, 3, 4, 2}, 1, 2, 7, 11, 25, 30, 1, 2, 0},    /* PEAK: acid */
+    {{3, 4, 6, 3, 4, 6}, 1, 1, 3, 5, 5, 10, 6, 12, 0},     /* DUB */
+    {{4, 6, 3, 4, 7, 6}, 0, 1, 4, 7, 15, 15, 1, 3, 0},     /* MINIMAL */
+    {{4, 6, 3, 2, 4, 6}, 1, 2, 5, 8, 30, 20, 1, 2, 0},     /* (ELECTRO and BREAKS keep their bass on the kick) */
+    {{4, 6, 3, 5, 4, 2}, 1, 2, 5, 8, 20, 20, 1, 3, 0},     /* HOUSE */
+    {{4, 6, 3, 2, 4, 6}, 1, 2, 5, 8, 30, 20, 1, 2, 0},
+    {{4, 6, 3, 4, 6, 2}, 0, 1, 4, 7, 35, 10, 1, 2, 0},     /* GROOVE: the root locked to the drums, funk octaves */
+    {{4, 6, 3, 2, 5, 4}, 1, 2, 3, 6, 10, 20, 2, 6, 0},     /* DEEP: a round, unhurried bass that glides */
+    {{4, 6, 3, 2, 5, 4}, 1, 2, 2, 4, 0, 20, 6, 12, 0},     /* (TRIP has its own: tr_bass) */
+};
+/* n places of 0..len-1 without repeats, in the order drawn (the urn); the bass of the four-floor styles keeps
+ * off the kick's beats most of the time */
+static uint32_t sting_urn(uint8_t *out, uint32_t len, uint32_t n, int avoid_beats)
+{
+    uint8_t u[16];
+    uint32_t i, k = 0;
+    for (i = 0; i < len; i++)
+        u[i] = (uint8_t)i;
+    for (i = len; i > 1u; i--) {                    /* shuffle */
+        uint32_t j = tk_rr(i);
+        uint8_t x = u[i - 1u];
+        u[i - 1u] = u[j], u[j] = x;
+    }
+    for (i = 0; i < len && k < n; i++)
+        if (!avoid_beats || (u[i] & 3u) || tk_chance(15))
+            out[k++] = u[i];
+    return k;
+}
+static void gen_sting(tk_mstep_t *M, uint32_t st, uint32_t lane)
+{
+    const sting_t *P = lane ? &STING_BASS[st % TK_NSTYLE] : &STING_LEAD[st % TK_NSTYLE];
+    uint8_t pool[5], at[16], acc[16];
+    uint32_t np = 0, i, s, len, n, na;
+    static const uint8_t HCELL[8] = {3, 5, 6, 7, 9, 10, 11, 13};
+    pool[np++] = 0, pool[np++] = 0;                 /* the root, twice */
+    n = P->extra_lo + tk_rr(P->extra_hi - P->extra_lo + 1u);
+    for (i = 0; i < n; i++)
+        pool[np++] = P->pal[tk_rr(6u)];
+    len = (st == ST_HYPNO && !lane) ? HCELL[tk_rr(8u)] : 16u;
+    if (st == ST_HYPNO && lane && tk_chance(35))    /* the bass on a long odd cycle too: it phases against the kick */
+        len = tk_pick((const uint8_t[]){10, 12, 14, 7}, 4u);
+    n = P->dens_lo + tk_rr(P->dens_hi - P->dens_lo + 1u);
+    if (len < 16u)
+        n = n > len - 1u ? len - 1u : n;
+    n = sting_urn(at, len, n, lane && tk_straight_style(st));
+    na = sting_urn(acc, n, 1u + n / 3u, 0);         /* which of the notes get accents */
+    {
+        tk_mstep_t cell[16];
+        for (s = 0; s < 16u; s++)
+            cell[s].on = 0;
+        for (i = 0; i < n; i++) {
+            tk_mstep_t *m = &cell[at[i]];
+            uint32_t g = P->gate_lo + tk_rr(P->gate_hi - P->gate_lo + 1u), k;
+            {   /* HYPNO: one note through the breakdown, the loop at the opening, the rest towards the peak */
+                static const uint8_t HP[6] = {10, 60, 95, 140, 175, 210};
+                uint32_t pr = st == ST_HYPNO ? HP[i < 6u ? i : 5u] : i * 2u < n + 1u ? 10u + i * 14u : 110u + i * 9u;
+                tk_note(m, pool[tk_rr(np)], lane ? -1 : 0, g, pr, pr <= 100u ? 245u : 215u);
+            }
+            m->acc = 255u;
+            for (k = 0; k < na; k++)
+                if (acc[k] == i)
+                    m->acc = (uint8_t)(40u + tk_rr(110u));
+            m->sld = tk_chance(P->slide) ? (uint8_t)(60u + tk_rr(150u)) : 255u;
+            m->jmp = tk_chance(P->jump) ? (uint8_t)(st == ST_HYPNO ? 170u + tk_rr(80u) : 70u + tk_rr(160u)) : 255u;
+            if (tk_chance(P->chord)) {
+                m->chord = (uint8_t)(tk_chance(60) ? 6u : 4u);   /* a seventh or a fifth on top */
+                m->sld = 255u;
+            }
+        }
+        for (s = 0; s < TK_MMAX; s++)               /* the cell over the four bars */
+            M[s] = cell[s % len];
+    }
+}
+
+static void gen_bass(tk_mstep_t *M, uint32_t st, const tk_pat_t *p)
+{
+    uint32_t s, fig = tk_rr(3u);
+    if (st != ST_ELECTRO && st != ST_BREAKS && tk_chance(65)) {   /* the cell engine; electro and breaks keep the bass on the kick */
+        gen_sting(M, st, 1);
+        return;
+    }
+    for (s = 0; s < TK_MMAX; s++) {
+        uint32_t q = s & 3u, b16 = s & 15u;
+        tk_mstep_t *m = &M[s];
+        switch (st) {
+        case ST_HYPNO:                              /* rolling 16ths after the kick, on the root */
+            if (q && (fig != 1u || q != 1u))
+                tk_note(m, q == 2u || tk_chance(75) ? 0u : tk_deg(), 0, 2u, q == 2u ? 0u : 60u + tk_rr(150u), 240u);
+            break;
+        case ST_PEAK:
+            if (fig == 0u) {                        /* acid: busy 16ths, accents, slides, jumps */
+                if (q == 2u || tk_chance(65))
+                    tk_note(m, tk_deg(), tk_chance(15) ? 1 : 0, 2u + tk_rr(3u), q == 2u ? 0u : 30u + tk_rr(220u), 230u);
+            } else if (q == 2u || (q == 3u && fig == 2u))   /* driving off-beat, a 16th pushing it */
+                tk_note(m, q == 2u && tk_chance(85) ? 0u : tk_deg(), 0, q == 2u ? 2u : 1u, q == 2u ? 0u : 120u, 240u);
+            break;
+        case ST_DUB:                                /* the sub: long, on the off-beat or the one; root and fourth */
+            if (fig == 0u ? q == 2u : b16 == 0u || b16 == (fig == 1u ? 10u : 6u))
+                tk_note(m, (s & 16u) && b16 >= 8u ? 3u : tk_chance(85) ? 0u : 4u, -1, 6u + tk_rr(6u),
+                        b16 == 2u || b16 == 0u ? 0u : 60u + tk_rr(120u), 240u);
+            break;
+        case ST_MINIMAL: {                          /* one repeating note in a place of its own */
+            static const uint8_t PL[3][3] = {{3, 11, 255}, {2, 10, 13}, {6, 14, 255}};
+            uint32_t i;
+            for (i = 0; i < 3u && PL[fig][i] != 255u; i++)
+                if (b16 == PL[fig][i])
+                    tk_note(m, 0, i == 2u ? 1 : 0, 1u + tk_rr(2u), i ? 90u : 0u, 230u);
+            break;
+        }
+        case ST_ELECTRO:                            /* arpeggiated 303 locked to the kick: on its hits, then around */
+            if (p->d[V_KICK].s[s].vel)
+                tk_note(m, 0, 0, 1u + tk_rr(2u), 0u, 250u);
+            else if (tk_chance(q == 2u ? 55 : 30))
+                tk_note(m, tk_pick((const uint8_t[]){0, 2, 4, 6, 7}, 5u), tk_chance(35) ? 1 : 0, 1u,
+                        40u + tk_rr(200u), 225u);
+            break;
+        case ST_HOUSE:                              /* the off-beat bass, a pick-up 16th, an octave now and then */
+            if (q == 2u)
+                tk_note(m, tk_chance(75) ? 0u : tk_pick((const uint8_t[]){4, 6, 3}, 3u), tk_chance(20) ? 1 : 0,
+                        2u + tk_rr(2u), (s & 7u) == 2u ? 0u : 40u + tk_rr(120u), 240u);
+            else if (q == 3u && tk_chance(fig == 0u ? 15 : 40))
+                tk_note(m, tk_pick((const uint8_t[]){0, 6, 4}, 3u), 0, 1u, 120u + tk_rr(120u), 220u);
+            break;
+        case ST_GROOVE: {                           /* simple, locked to the kick and the congas, funk octaves */
+            static const uint8_t FK[3][5] = {{2, 3, 10, 14, 255}, {2, 6, 10, 11, 255}, {3, 6, 10, 13, 15}};
+            uint32_t i;
+            for (i = 0; i < 5u && FK[fig][i] != 255u; i++)
+                if (b16 == FK[fig][i])
+                    tk_note(m, i == 0u || tk_chance(70) ? 0u : tk_pick((const uint8_t[]){6, 4, 2}, 3u),
+                            i && tk_chance(30) ? 1 : 0, (b16 & 1u) ? 1u : 2u, i == 0u ? 0u : 30u + i * 35u, 240u);
+            break;
+        }
+        case ST_DEEP: {                             /* deep house bass: off the kick, round, a passing note, a glide */
+            static const uint8_t DB[4][5] = {{2, 7, 10, 14, 255}, {3, 6, 10, 255, 255}, {2, 10, 11, 255, 255},
+                                             {0, 3, 8, 11, 14}};
+            uint32_t i;
+            for (i = 0; i < 5u && DB[fig & 3u][i] != 255u; i++)
+                if (b16 == DB[fig & 3u][i]) {
+                    uint32_t deg = i == 0u ? 0u : tk_pick((const uint8_t[]){0, 0, 4, 6, 3, 2}, 6u);
+                    if ((s & 16u) && i == 0u && tk_chance(50))
+                        deg = tk_pick((const uint8_t[]){3, 5, 6}, 3u);   /* bar 2 moves with the chords */
+                    tk_note(m, deg, tk_chance(12) ? 1 : 0, i == 0u ? 3u + tk_rr(3u) : 1u + tk_rr(3u),
+                            i == 0u ? 0u : 40u + i * 40u, 235u);
+                    if (tk_chance(25))
+                        m->sld = (uint8_t)(60u + tk_rr(120u));   /* the glide into it */
+                }
+            break;
+        }
+        default:                                    /* BREAKS: long notes on the break's kicks */
+            if (p->d[V_KICK].s[s].vel && p->d[V_KICK].s[s].prio < 150u)
+                tk_note(m, b16 == 0u ? 0u : tk_pick((const uint8_t[]){0, 4, 6, 2}, 4u), b16 ? 0 : -1,
+                        4u + tk_rr(5u), b16 ? 50u + tk_rr(120u) : 0u, 245u);
+            break;
+        }
+    }
+    if (st == ST_BREAKS) {                          /* and, as the cell engine would, a few pick-ups between the kicks */
+        uint32_t k, n = 2u + tk_rr(4u);
+        for (k = 0; k < n; k++) {
+            s = tk_rr(32u);
+            if (!M[s].on && !p->d[V_KICK].s[s].vel) {
+                tk_note(&M[s], tk_pick((const uint8_t[]){0, 3, 4, 6, 7}, 5u), tk_chance(30) ? 0 : -1, 1u + tk_rr(2u),
+                        110u + tk_rr(120u), 215u);
+                M[s + 32u] = M[s];
+            }
+        }
+    }
+}
+
+static void gen_lead(tk_mstep_t *M, uint32_t st)
+{
+    uint32_t s, k, n, fig = tk_rr(3u);
+    if (tk_chance(65)) {                          /* the cell engine, otherwise the style's own figure */
+        gen_sting(M, st, 0);
+        return;
+    }
+    switch (st) {
+    case ST_HYPNO: {                                /* a motif of 3 or 5 steps turning against the bar */
+        uint32_t per = fig == 0u ? 3u : fig == 1u ? 5u : 6u, hits = 1u + tk_rr(per - 1u);
+        uint8_t deg[6], on[6];
+        for (k = 0; k < per; k++) {
+            deg[k] = (uint8_t)(k ? tk_pick((const uint8_t[]){0, 2, 4, 4, 6, 7, 9, 11}, 8u) : 0u);
+            on[k] = (uint8_t)(k == 0u || k < hits || tk_chance(35));
+        }
+        for (s = 0; s < TK_MMAX; s++)
+            if (on[s % per])
+                tk_note(&M[s], deg[s % per], 0, 2u + tk_rr(2u), s % per ? 40u + tk_rr(180u) : 0u, 235u);
+        break;
+    }
+    case ST_PEAK:                                   /* dark stabs on the off-beat 8ths, fifths or minor thirds */
+        for (s = 2; s < TK_MMAX; s += 4u)
+            if (s % (fig == 2u ? 16u : 8u) == 2u || tk_chance(fig == 0u ? 55 : 25))
+                stab(&M[s], tk_chance(70) ? 0u : tk_pick((const uint8_t[]){2, 4, 5}, 3u), tk_chance(60) ? 4u : 2u,
+                     1u + tk_rr(2u), s % 8u == 2u ? 0u : 80u + tk_rr(150u));
+        break;
+    case ST_DUB: {                                  /* minor-7 stabs on syncopated steps, the same each bar */
+        static const uint8_t R[3][4] = {{3, 10, 255, 255}, {2, 7, 12, 255}, {3, 6, 11, 14}};
+        uint32_t ch = tk_chance(60) ? 6u : 4u;
+        for (k = 0; k < 4u && R[fig][k] != 255u; k++)
+            for (n = 0; n < 2u; n++)
+                stab(&M[n * 16u + R[fig][k]], n && k == 0u && tk_chance(40) ? 3u : 0u, ch, 6u + tk_rr(6u),
+                     k == 0u ? 0u : 90u + tk_rr(120u));
+        break;
+    }
+    case ST_MINIMAL:                                /* a few pings a bar, high, long */
+        n = 2u + tk_rr(3u);
+        for (k = 0; k < n * 2u; k++) {
+            s = tk_rr(TK_MMAX);
+            if (!M[s].on)
+                tk_note(&M[s], tk_pick((const uint8_t[]){0, 4, 6, 7, 9, 11}, 6u), 0, 4u + tk_rr(8u),
+                        k < 2u ? 0u : 60u + tk_rr(190u), 220u);
+        }
+        break;
+    case ST_ELECTRO:
+        if (fig == 0u) {                            /* minor-7 stabs on the syncopations */
+            static const uint8_t SY[4] = {3, 6, 10, 13};
+            for (k = 0; k < 4u; k++)
+                if (k == 0u || tk_chance(55))
+                    for (n = 0; n < 2u; n++)
+                        stab(&M[n * 16u + SY[k]], 0, 6, 1u + tk_rr(2u), k ? 80u + tk_rr(150u) : 0u);
+        } else {                                    /* a cold sparse 16th figure (euclid), octave leaps */
+            uint32_t hits = 3u + tk_rr(3u), rot = tk_rr(16u);
+            static const uint8_t pal[4] = {0, 6, 2, 9};
+            for (s = 0; s < TK_MMAX; s++)
+                if (((((s & 15u) + rot) * hits) % 16u) < hits)
+                    tk_note(&M[s], pal[tk_rr(4u)], tk_chance(25) ? 1 : 0, 1u + tk_rr(3u),
+                            (s & 15u) == ((16u - rot) & 15u) ? 0u : 50u + tk_rr(190u), 235u);
+        }
+        break;
+    case ST_HOUSE: {                                /* the stab on the first off-beat of the bar, its figure after */
+        static const uint8_t FIG[4][4] = {{2, 255, 255, 255}, {2, 6, 10, 255}, {2, 7, 10, 13}, {2, 11, 255, 255}};
+        const uint8_t *f = FIG[tk_rr(4u)];
+        uint32_t deg2 = tk_pick((const uint8_t[]){0, 5, 3, 0}, 4u), lng = tk_chance(40);
+        for (k = 0; k < 4u && f[k] != 255u; k++)
+            for (n = 0; n < 2u; n++)
+                stab(&M[n * 16u + f[k]], n && k == 0u ? deg2 : 0u, tk_chance(60) ? 6u : 2u,
+                     lng && k == 0u ? 8u : 1u + tk_rr(2u), k == 0u ? 0u : 50u + tk_rr(170u));
+        break;
+    }
+    case ST_GROOVE: {                               /* minimal: one extended chord (7th / 9th), chopped on the 16ths */
+        static const uint8_t R[4][4] = {{3, 255, 255, 255}, {2, 7, 255, 255}, {6, 11, 255, 255}, {3, 10, 14, 255}};
+        uint32_t ch = tk_chance(55) ? 6u : 8u, deg2 = tk_pick((const uint8_t[]){0, 3, 5, 0}, 4u);
+        k = tk_rr(4u);
+        for (n = 0; n < 4u && R[k][n] != 255u; n++)
+            for (s = 0; s < 2u; s++)
+                stab(&M[s * 16u + R[k][n]], s && n == 0u ? deg2 : 0u, ch, 1u + tk_rr(2u), n == 0u ? 0u : 70u + tk_rr(150u));
+        break;
+    }
+    case ST_DEEP: {                                 /* deep house chords: a minor 7th / 9th on the first off-beat of
+                                                     * the bar, a progression in bar 2, busier figures with energy,
+                                                     * a dub throw (the stab echoed a dotted 8th later, softer), or
+                                                     * an atmospheric chord held through the bar */
+        static const uint8_t FG[4][4] = {{2, 255, 255, 255}, {2, 7, 255, 255}, {2, 10, 13, 255}, {3, 11, 255, 255}};
+        uint32_t ch = tk_chance(55) ? 6u : 8u, deg2 = tk_pick((const uint8_t[]){3, 5, 6, 4, 0}, 5u);
+        uint32_t mode = tk_rr(4u);                  /* 0-1 stabs, 2 dub throws, 3 a held chord */
+        k = tk_rr(4u);
+        if (mode == 3u) {
+            for (s = 0; s < 2u; s++)
+                stab(&M[s * 16u], s ? deg2 : 0u, ch, 48u, 0u);
+            stab(&M[10], 0, ch, 2u, 120u + tk_rr(80u));
+        } else
+            for (n = 0; n < 4u && FG[k][n] != 255u; n++)
+                for (s = 0; s < 2u; s++) {
+                    uint32_t at = s * 16u + FG[k][n], d = s && n == 0u ? deg2 : 0u, pr = n == 0u ? 0u : 70u + tk_rr(150u);
+                    stab(&M[at], d, ch, n == 0u ? 2u + tk_rr(2u) : 1u, pr);
+                    if (mode == 2u && n == 0u) {    /* the throw: two echoes, quieter, thinner at low energy */
+                        if (!M[at + 3u].on)
+                            stab(&M[at + 3u], d, ch, 1u, 110u + tk_rr(40u)), M[at + 3u].acc = 255u;
+                        if (!M[at + 6u].on)
+                            stab(&M[at + 6u], d, ch, 1u, 170u + tk_rr(50u)), M[at + 6u].acc = 255u;
+                    }
+                }
+        break;
+    }
+    default: {                                      /* BREAKS: rave stabs in fifths on the syncopations */
+        static const uint8_t SY[3][3] = {{3, 10, 255}, {6, 14, 255}, {0, 7, 11}};
+        for (k = 0; k < 3u && SY[fig][k] != 255u; k++)
+            for (n = 0; n < 2u; n++)
+                if (!n || tk_chance(70))
+                    stab(&M[n * 16u + SY[fig][k]], n && tk_chance(30) ? 4u : 0u, 4, 2u + tk_rr(3u),
+                         k ? 70u + tk_rr(150u) : 0u);
+        break;
+    }
+    }
+}
+
+static uint32_t mel_dist(const tk_mstep_t *a, const tk_mstep_t *b)
+{
+    uint32_t s, d = 0;
+    for (s = 0; s < TK_MMAX; s++)
+        if (a[s].on != b[s].on)
+            d += 8u;
+        else if (a[s].on)
+            d += (a[s].deg != b[s].deg ? 3u : 0u) + (a[s].oct != b[s].oct ? 2u : 0u) + (a[s].chord != b[s].chord ? 2u : 0u);
+    return d;
+}
+
+/* ---- TRIP: the Nyx on a minor progression, the T-8 under it (the progression is the pattern's var, both agree).
+ * The loop is the drums' length: 2 or 4 bars; a 2-bar loop takes the progression's first two chords. */
+static uint32_t tr_loop(const tk_pat_t *p)
+{
+    uint32_t L = p->d[V_KICK].len;
+    return L == 32u ? 32u : 64u;
+}
+/* a degree that may lie below the root: -6 .. 13 */
+static void tr_n(tk_mstep_t *m, int32_t x, int32_t oct, uint32_t gate, uint32_t prio, uint32_t prob)
+{
+    while (x < 0)
+        x += 7, oct--;
+    tk_note(m, (uint32_t)x, oct, gate, prio, prob);
+}
+static void tr_lead(tk_mstep_t *M, const tk_pat_t *p)
+{
+    const uint8_t *P = TR_PROG[p->var % TR_NPROG];
+    uint32_t L = tr_loop(p), nb = L / 16u, b, s, mode = tk_rr(4u);
+    uint32_t ch = tk_pick((const uint8_t[]){2, 4, 6, 2}, 4u);   /* the Nyx's second voice: third, fifth or seventh */
+    int32_t oct = tk_chance(35) ? 1 : 0;           /* the voicing: low and dark, or an octave up */
+    uint32_t push = tk_chance(40), split = tk_rr(3u), fig = tk_rr(6u);
+    uint8_t ord[4] = {0, 4, 2, 7};
+    for (s = 0; s < 4u; s++) {                      /* the picked figure's order of chord tones */
+        uint32_t j = tk_rr(4u), t = ord[s];
+        ord[s] = ord[j], ord[j] = (uint8_t)t;
+    }
+    for (b = 0; b < nb; b++) {
+        uint32_t c = P[b & 3u], o = b * 16u;
+        switch (mode) {
+        case 0: {                                   /* strings: the chord held through the bar (pushed in early, or
+                                                     * re-bowed on beat 3 or 4) */
+            uint32_t at = push && b ? o - 2u : o, g = split == 1u ? 44u : split == 2u ? 30u : 62u;
+            tr_n(&M[at], (int32_t)c, oct, g, 0u, 250u);
+            M[at].chord = (uint8_t)ch, M[at].acc = 255u, M[at].sld = 255u, M[at].jmp = 255u;
+            if (split) {
+                uint32_t at2 = o + (split == 1u ? 12u : 8u);
+                tr_n(&M[at2], (int32_t)c, oct, split == 1u ? 14u : 28u, 90u, 240u);
+                M[at2].chord = (uint8_t)ch, M[at2].acc = 255u, M[at2].sld = 255u, M[at2].jmp = 255u;
+            }
+            break;
+        }
+        case 1: {                                   /* Rhodes-like: the chord, then pushes on the off-beats */
+            static const uint8_t AT[6][3] = {{0, 6, 10}, {0, 7, 11}, {0, 3, 10}, {0, 10, 14}, {2, 6, 11}, {0, 5, 13}};
+            uint32_t i;
+            for (i = 0; i < 3u; i++) {
+                tk_mstep_t *m = &M[o + AT[fig][i]];
+                tr_n(m, (int32_t)c, oct, i ? 5u + tk_rr(4u) : 14u, i ? 60u + i * 50u : 0u, 240u);
+                m->chord = (uint8_t)(ch == 4u ? 6u : ch), m->sld = 255u, m->jmp = 255u;
+            }
+            break;
+        }
+        case 2: {                                   /* a theremin-like line: a long note on a chord tone, gliding */
+            uint32_t t = c + tk_pick((const uint8_t[]){0, 2, 4, 4, 7}, 5u);
+            tr_n(&M[o], (int32_t)t, 1, 36u + tk_rr(20u), 0u, 245u);
+            M[o].sld = (uint8_t)(30u + tk_rr(60u));   /* slides in from the last one at most energies */
+            if (tk_chance(60)) {
+                uint32_t at = o + tk_pick((const uint8_t[]){8, 10, 12, 6}, 4u);
+                tr_n(&M[at], (int32_t)(c + tk_pick((const uint8_t[]){2, 4, 6, 1}, 4u)), 1, 16u + tk_rr(12u), 90u, 230u);
+                M[at].sld = (uint8_t)(40u + tk_rr(80u));
+            }
+            break;
+        }
+        default: {                                  /* a sparse picked figure on the chord's tones */
+            static const uint8_t AT[6][4] = {{0, 3, 6, 10}, {0, 4, 7, 11}, {2, 6, 9, 14}, {0, 6, 8, 12}, {0, 3, 8, 11},
+                                             {0, 5, 10, 13}};
+            uint32_t i;
+            for (i = 0; i < 4u; i++)
+                tr_n(&M[o + AT[fig][i]], (int32_t)(c + ord[(i + b) & 3u]), oct, 6u + tk_rr(6u), i ? 50u + i * 45u : 0u,
+                     235u);
+            break;
+        }
+        }
+    }
+    for (s = L; s < TK_MMAX; s++)                   /* (a 2-bar loop: the same two bars again) */
+        M[s] = M[s - L];
+}
+static void tr_bass(tk_mstep_t *M, const tk_pat_t *p)
+{
+    const uint8_t *P = TR_PROG[p->var % TR_NPROG];
+    uint32_t L = tr_loop(p), nb = L / 16u, b, s, mode = tk_rr(4u);
+    for (b = 0; b < nb; b++) {
+        int32_t c = P[b & 3u], n = P[(b + 1u) % nb & 3u];
+        uint32_t o = b * 16u;
+        switch (mode) {
+        case 0:                                     /* dub: the root long, a pick-up, a muted dead note */
+            tr_n(&M[o], c, 0, 22u + tk_rr(8u), 0u, 250u);
+            tr_n(&M[o + tk_pick((const uint8_t[]){10, 11, 7}, 3u)], c, 0, 6u, 40u + tk_rr(40u), 240u);
+            if (tk_chance(60))
+                tr_n(&M[o + 14u], c, 0, 1u, 110u + tk_rr(60u), 220u);   /* the dead note: a click of a bass */
+            break;
+        case 1:                                     /* the walk: the root, a step down, a note leading to the next */
+            tr_n(&M[o], c, 0, 26u, 0u, 250u);
+            tr_n(&M[o + 8u], c - 1, 0, 10u, 60u, 240u);
+            tr_n(&M[o + 12u], n > c ? n - 1 : n + 1, 0, 8u, 90u + tk_rr(40u), 235u);
+            break;
+        case 2:                                     /* the sub: one long note a bar, an octave pop */
+            tr_n(&M[o], c, -1, 58u, 0u, 250u);
+            if (tk_chance(50))
+                tr_n(&M[o + 14u], c, 0, 3u, 150u + tk_rr(60u), 225u);
+            break;
+        default: {                                  /* the T-8 as a 303: a slow acid line on the chord's root */
+            static const uint8_t AT[3][7] = {{0, 3, 6, 8, 10, 13, 14}, {0, 2, 6, 7, 10, 11, 14}, {0, 4, 6, 9, 11, 12, 15}};
+            uint32_t f = tk_rr(3u), i;
+            for (i = 0; i < 7u; i++) {
+                tk_mstep_t *m = &M[o + AT[f][i]];
+                tr_n(m, c + (int32_t)(i ? tk_pick((const uint8_t[]){0, 0, 2, 4, 6, 7}, 6u) : 0u), 0, 2u + tk_rr(3u),
+                     i ? 30u + i * 30u : 0u, 235u);
+                m->acc = (uint8_t)(tk_chance(35) ? 40u + tk_rr(110u) : 255u);
+                m->sld = (uint8_t)(tk_chance(35) ? 50u + tk_rr(130u) : 255u);
+                m->jmp = (uint8_t)(tk_chance(15) ? 120u + tk_rr(120u) : 255u);
+            }
+            break;
+        }
+        }
+    }
+    if (mode != 3u) {                               /* the turnaround: 16ths across the loop's last beat, down to the one */
+        int32_t c0 = P[0], c = P[(nb - 1u) & 3u];
+        uint32_t o = (nb - 1u) * 16u, i;
+        for (i = 12u; i < 16u; i++)
+            M[o + i].on = 0;
+        for (i = 0; i < 4u; i++)
+            tr_n(&M[o + 12u + i], c0 + 3 - (int32_t)i, 0, 2u, 100u + i * 20u, 230u);   /* down to the one */
+        (void)c;
+    }
+    for (s = L; s < TK_MMAX; s++)
+        M[s] = M[s - L];
+}
+
+static void mel_once(tk_pat_t *p, uint32_t lane, uint32_t seed)
+{
+    static tk_mstep_t cand[TK_MMAX], best[TK_MMAX];
+    uint32_t s, c, bd = 0;
+    tk_mstep_t *M = p->m[lane & 1u];
+    tk_seed(seed ^ (lane ? 0xA5A5A5u : 0x5A5A5Au));
+    for (c = 0; c < 5u; c++) {
+        uint32_t d;
+        for (s = 0; s < TK_MMAX; s++) {
+            tk_mstep_t *m = &cand[s];
+            m->on = m->deg = m->prio = m->prob = m->gate = m->acc = m->sld = m->jmp = m->chord = 0;
+            m->oct = 0;
+        }
+        if (p->style == ST_TRIP)
+            lane ? tr_bass(cand, p) : tr_lead(cand, p);
+        else if (lane)
+            gen_bass(cand, p->style, p);
+        else
+            gen_lead(cand, p->style);
+        for (s = 0; s < TK_MMAX; s++)               /* the first note, if any, is always there */
+            if (cand[s].on) {
+                cand[s].prio = 0;
+                break;
+            }
+        d = mel_dist(cand, M) + tk_rr(6u);
+        if (!c || d > bd) {
+            bd = d;
+            for (s = 0; s < TK_MMAX; s++)
+                best[s] = cand[s];
+        }
+    }
+    if (p->style != ST_TRIP) {   /* bars 3 and 4: the core again, the rest from another take: the line's answer
+                                  * (TRIP: the progression runs through all four bars as it is) */
+        uint32_t keep = s = 0;
+        for (s = 0; s < TK_MMAX; s++) {
+            tk_mstep_t *m = &cand[s];
+            m->on = m->deg = m->prio = m->prob = m->gate = m->acc = m->sld = m->jmp = m->chord = 0;
+            m->oct = 0;
+        }
+        if (lane)
+            gen_bass(cand, p->style, p);
+        else
+            gen_lead(cand, p->style);
+        for (s = 32u; s < TK_MMAX; s++) {
+            const tk_mstep_t *a = &best[s - 32u], *b = &cand[s - 32u];
+            if (p->style == ST_HYPNO)               /* HYPNO: no answer, the line just keeps turning */
+                continue;
+            if (a->on && a->prio <= 100u)
+                best[s] = *a;
+            else if (b->on && b->prio > 100u)
+                best[s] = *b;
+            else
+                best[s].on = 0;
+        }
+        (void)keep;
+    }
+    for (s = 0; s < TK_MMAX; s++)
+        M[s] = best[s];
+}
+
+/* Variations on a line, so a three-hour set never runs out of new ones in one style (each is a thing producers do
+ * to a riff between sections): move the whole line one to six 16ths later (the same riff, a new syncopation);
+ * recolour the notes after the first with one other degree (the riff on the minor third, the fifth, the seventh);
+ * move the line's centre up a fourth, fifth or sixth (the break of a track); answer notes two or three 16ths after
+ * (the delay a dub engineer would add). The bass of electro and breaks stays on its kick. */
+static void mel_vary(tk_mstep_t *M, uint32_t st, uint32_t lane)
+{
+    static tk_mstep_t t[TK_MMAX];
+    uint32_t s, k, what = 1u + tk_rr(15u);
+    if (st == ST_TRIP)
+        what &= 8u;                                 /* TRIP: only the dub echo; the harmony stays as written */
+    if ((what & 1u) && !(lane && (st == ST_ELECTRO || st == ST_BREAKS))) {
+        static const uint8_t R[6] = {1, 2, 3, 4, 6, 10};
+        uint32_t r = R[tk_rr(6u)];
+        for (s = 0; s < TK_MMAX; s++)
+            t[(s + r) % TK_MMAX] = M[s];
+        for (s = 0; s < TK_MMAX; s++)
+            M[s] = t[s];
+    }
+    if (what & 2u) {
+        uint32_t c = lane ? tk_pick((const uint8_t[]){2, 3, 4, 6}, 4u) : tk_pick((const uint8_t[]){2, 4, 6, 7, 9}, 5u);
+        for (s = 0, k = 0; s < TK_MMAX; s++)
+            if (M[s].on && k++ && tk_chance(45))
+                M[s].deg = (uint8_t)c;
+    }
+    if (what & 4u) {
+        uint32_t o = tk_pick((const uint8_t[]){3, 4, 5}, 3u);
+        for (s = 0; s < TK_MMAX; s++)
+            if (M[s].on) {
+                uint32_t d = M[s].deg + o;
+                M[s].deg = (uint8_t)(d > 13u ? d - 7u : d);
+            }
+    }
+    if ((what & 8u) && st != ST_ELECTRO && st != ST_BREAKS && st != ST_HYPNO) {
+        uint32_t e = 2u + tk_rr(2u);
+        for (s = 0; s + e < TK_MMAX; s++)
+            if (M[s].on && M[s].prio <= 100u && !M[s + e].on && (s + e) % 16u != 0u && tk_chance(50)) {
+                M[s + e] = M[s];
+                M[s + e].prio = (uint8_t)(140u + tk_rr(100u));
+                M[s + e].prob = 200u;
+                s += e;
+            }
+    }
+    for (s = 0; s < TK_MMAX; s++)                   /* the first note stays the core */
+        if (M[s].on) {
+            M[s].prio = 0;
+            break;
+        }
+}
+
+/* a new line, made eight times: the take furthest from every line this lane played in the set (tk_set) is kept */
+static void mfp_of(const tk_mstep_t *M, uint8_t *f)
+{
+    uint32_t s;
+    for (s = 0; s < TK_MMAX; s++)
+        f[s] = M[s].on ? (uint8_t)(1u + M[s].deg + 16u * (uint8_t)(M[s].oct + 1)) : 0u;
+}
+static uint32_t mfp_dist(const uint8_t *a, const uint8_t *b)
+{
+    uint32_t s, d = 0;
+    for (s = 0; s < TK_MMAX; s++)
+        d += a[s] != b[s] ? ((!a[s]) != (!b[s]) ? 2u : 1u) : 0u;
+    return d;
+}
+static void tk_gen_melody(tk_pat_t *p, uint32_t lane, uint32_t seed)
+{
+    static tk_mstep_t keep[TK_MMAX], best[TK_MMAX];
+    static uint8_t f[TK_MMAX], cur[TK_MMAX];
+    uint32_t c, h, s, bd = 0, n;
+    lane &= 1u;
+    if (p->style == ST_TRIP && lane == 0u) {        /* a new Nyx line brings a new progression (the bass follows it) */
+        uint32_t pr;
+        tk_seed(seed ^ 0x54524950u);
+        do
+            pr = tk_rr(TR_NPROG);
+        while (pr == p->var % TR_NPROG);
+        p->var = (uint8_t)pr;
+    }
+    n = tk_set.mn[lane];
+    for (s = 0; s < TK_MMAX; s++)
+        keep[s] = p->m[lane][s];
+    mfp_of(keep, cur);
+    for (c = 0; c < 8u; c++) {
+        uint32_t m, d;
+        for (s = 0; s < TK_MMAX; s++)
+            p->m[lane][s] = keep[s];
+        mel_once(p, lane, seed + c * 0x632BE5ABu);
+        if (p->style != ST_TRIP && (c >= 2u || tk_chance(40)))   /* (TRIP keeps its harmony as written) */
+            mel_vary(p->m[lane], p->style, lane);
+        mfp_of(p->m[lane], f);
+        m = mfp_dist(f, cur);
+        for (h = 0; h < n; h++)
+            if ((d = mfp_dist(f, tk_set.mel[lane][h])) < m)
+                m = d;
+        if (!c || m > bd) {
+            bd = m;
+            for (s = 0; s < TK_MMAX; s++)
+                best[s] = p->m[lane][s];
+        }
+    }
+    for (s = 0; s < TK_MMAX; s++)
+        p->m[lane][s] = best[s];
+    mfp_of(best, tk_set.mel[lane][tk_set.mi[lane]]);
+    tk_set.mi[lane] = (uint8_t)((tk_set.mi[lane] + 1u) % TK_HIST);
+    if (tk_set.mn[lane] < TK_HIST)
+        tk_set.mn[lane]++;
+}

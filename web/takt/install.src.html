@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install TAKT on the FM-1</title>
+<style>
+/*__FONTS__*/
+  :root { --bg: #0b0b0c; --panel: #161719; --line: #2c2d30; --led: #ff3b2f; --text: #e4e4e1; --muted: #8d8e91;
+    --sans: "Barlow Semi Condensed", "Arial Narrow", system-ui, sans-serif; --mono: ui-monospace, "SF Mono", Menlo, monospace; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.55 var(--sans); letter-spacing: .01em; }
+  main { max-width: 720px; margin: 0 auto; padding: 36px 20px 60px; }
+  h1 { font: 600 clamp(40px, 9vw, 60px)/1 var(--sans); letter-spacing: .34em; margin: 8px 0 10px; }
+  h1::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: var(--led);
+    box-shadow: 0 0 10px var(--led); margin-right: 18px; vertical-align: .35em; }
+  .sub { color: var(--muted); margin: 0 0 30px; }
+  ol { padding-left: 22px; margin: 0; }
+  li { margin-bottom: 22px; }
+  li::marker { font: 600 15px var(--sans); color: var(--muted); }
+  li h2 { font: 600 15px/1.3 var(--sans); letter-spacing: .22em; text-transform: uppercase; margin: 0 0 6px; }
+  li p { margin: 0 0 6px; }
+  button { font: 600 16px var(--sans); letter-spacing: .3em; text-transform: uppercase; padding: 16px 30px; color: var(--text);
+    background: linear-gradient(180deg, #34353a, #26272a); border: 1px solid #111; border-radius: 5px; cursor: pointer;
+    margin: 10px 10px 12px 0; box-shadow: 0 1px 0 #ffffff14 inset, 0 2px 4px #000a; position: relative; }
+  button::before { content: ""; position: absolute; top: 6px; left: 50%; width: 16px; margin-left: -8px; height: 3px; border-radius: 2px;
+    background: var(--led); box-shadow: 0 0 6px var(--led); }
+  button:active { transform: translateY(1px); }
+  button.ghost { font-size: 13px; padding: 12px 18px; letter-spacing: .2em; }
+  button.ghost::before, button:disabled::before { background: #3a1714; box-shadow: none; }
+  button:disabled { color: #5d5e61; cursor: default; }
+  progress { width: 100%; height: 6px; appearance: none; -webkit-appearance: none; border: 0; background: #26272a; border-radius: 3px; }
+  progress::-webkit-progress-bar { background: #26272a; border-radius: 3px; }
+  progress::-webkit-progress-value { background: var(--text); border-radius: 3px; }
+  progress::-moz-progress-bar { background: var(--text); }
+  #status { font: 14px var(--mono); min-height: 1.6em; color: var(--text); }
+  #status.err { color: var(--led); }
+  .box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; margin: 0 0 24px; }
+  .warn { border-left: 3px solid var(--led); }
+  .muted { color: var(--muted); font-size: 15px; }
+  details { margin-top: 24px; color: var(--muted); }
+  pre { background: #050505; border: 1px solid var(--line); padding: 12px; font: 12px/1.5 var(--mono); color: #cfcfcb;
+    max-height: 260px; overflow: auto; white-space: pre-wrap; }
+  code { font-family: var(--mono); font-size: .88em; }
+  a { color: var(--text); }
+</style>
+</head>
+<body>
+<main>
+  <h1>TAKT</h1>
+  <p class="sub">Install TAKT __VERSION__ (generative techno sequencer for the FM-1) straight from this page, over USB. Firmware <code>__PRODUCT__</code>, __SIZE__ KB.</p>
+
+  <div class="box warn">
+    <b>Untested on hardware.</b> This TAKT build has run in the simulator and the tests, not yet on a real FM-1. Install it
+    at your own risk. You can always go back to M-VAVE's firmware (below).
+  </div>
+
+  <div class="box" id="nomidi" hidden>
+    <b>This browser can't talk to the FM-1 here.</b> <span id="nomidi-why"></span>
+    <p class="muted" style="margin:8px 0 0">Use <b>Chrome</b> or <b>Edge</b> on a computer. If this page is shown inside
+      another page or app, download it and open the file in Chrome:</p>
+    <button class="ghost" id="dl">Download this installer</button>
+  </div>
+
+  <ol>
+    <li><h2>Use Chrome or Edge on a computer</h2><p>The page talks to the FM-1 over Web MIDI (SysEx).</p></li>
+    <li><h2>Connect the FM-1</h2><p>A USB data cable straight to the computer. Close every other app that uses MIDI
+      (DAWs, editors, the M-UPGRADE tool).</p></li>
+    <li><h2>Install</h2>
+      <p>Allow MIDI access when the browser asks. Keep the cable in and this page open until it says Done: the FM-1
+        restarts by itself.</p>
+      <button id="go">Install TAKT</button>
+      <progress id="bar" max="100" value="0"></progress>
+      <p id="status" role="status">Ready.</p>
+    </li>
+  </ol>
+
+  <div class="box">
+    <b>Install was cut off?</b>
+    <p class="muted" style="margin:6px 0 0">Replug the USB cable and press <b>Install TAKT</b> again: an FM-1 left in update
+      mode is finished from where it stopped.</p>
+  </div>
+  <div class="box">
+    <b>Back to the official firmware</b>
+    <p class="muted" style="margin:6px 0 8px">Download <code>FM-1.fwsc</code> from M-VAVE
+      (<a href="https://www.m-vave.com/download" target="_blank" rel="noopener">m-vave.com/download</a>) or use their M-UPGRADE
+      tool. You can also install any FM-1 <code>.fwsc</code> package here:</p>
+    <input type="file" id="file" accept=".fwsc">
+  </div>
+
+  <details>
+    <summary>Technical log</summary>
+    <pre id="log"></pre>
+  </details>
+  <p class="muted">The updater is Hortator's USB-MIDI installer (Leo Kuroshita / Hügelton Instruments), GPL-3.0, no warranty.</p>
+</main>
+<script type="module">
+__FM1PKG__
+__FM1OTA__
+
+const FW_B64 = "__FWSC_B64__";
+const $ = (id) => document.getElementById(id);
+const logEl = $("log"), bar = $("bar"), statusEl = $("status"), go = $("go");
+const log = (m) => { logEl.textContent += `${new Date().toLocaleTimeString()}  ${m}\n`; logEl.scrollTop = logEl.scrollHeight; };
+const say = (m, err = false) => { statusEl.textContent = m; statusEl.className = err ? "err" : ""; log(m); };
+
+function b64(s) { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+let fwsc = b64(FW_B64), label = "TAKT __VERSION__";
+
+const MSG = {
+  notfound: "FM-1 not found. Check the USB cable (a data cable, straight to the computer) and close other MIDI apps.",
+  model: "This is not an FM-1, or the package is for another model.",
+  stopped: "The FM-1 stopped answering. Nothing was written: replug and press Install again.",
+  noloader: "The update loader did not appear. Replug the USB cable and press Install again.",
+  lost: "The connection was lost. Replug the USB cable and press Install again to finish.",
+  noreturn: "The FM-1 did not come back. Power-cycle it.",
+  mismatch: "Installed, but the FM-1 reports another firmware",
+};
+
+async function midi() {
+  if (!navigator.requestMIDIAccess) throw Object.assign(new Error("Web MIDI is not available in this browser."), { code: "nomidi" });
+  try { return await navigator.requestMIDIAccess({ sysex: true }); }
+  catch (e) { throw Object.assign(new Error("MIDI access was refused (" + (e.message || e.name) + ")."), { code: "nomidi" }); }
+}
+
+function noMidi(why) {
+  $("nomidi").hidden = false;
+  $("nomidi-why").textContent = why;
+}
+
+async function install() {
+  go.disabled = true; $("file").disabled = true; bar.value = 0;
+  let product, image;
+  try {
+    product = productOf(fwsc); image = logicalImage(fwsc);
+    if (!/^FM-1_\d+$/.test(product)) throw new Error("not an FM-1 package (" + product + ")");
+  } catch (e) { say("Bad package: " + e.message, true); go.disabled = false; $("file").disabled = false; return; }
+  log(`${label}: ${product}, ${fwsc.length} bytes`);
+  let access;
+  try { access = await midi(); } catch (e) { say(e.message, true); noMidi(e.message); go.disabled = false; $("file").disabled = false; return; }
+  const up = new Updater(access, log);
+  const total = Math.ceil(image.length / 512);
+  const step = (s, x) => {
+    if (s === "start") say(`Found ${x}. Preparing the update…`);
+    else if (s === "verify") { bar.value = Math.min(10, x / 20); }
+    else if (s === "loader") say("Starting the update loader…");
+    else if (s === "write") { bar.value = 10 + Math.min(85, 85 * x / total); statusEl.textContent = `Writing ${Math.round(100 * x / total)} %  (keep the cable in)`; }
+    else if (s === "reboot") { bar.value = 96; say("Restarting the FM-1…"); }
+    else if (s === "done") { bar.value = 100; say(`Done: the FM-1 runs ${x}.`); }
+  };
+  try {
+    say("Looking for the FM-1…");
+    if (await up.resume(image, step, product)) { bar.value = 100; say(`Done (finished an interrupted update): ${product}.`); }
+    else await up.install(image, product, step);
+  } catch (e) {
+    say((MSG[e.code] || e.message) + (e.code === "mismatch" ? ` (${e.detail}).` : ""), true);
+    log("error: " + (e.code || "") + " " + e.message);
+  }
+  go.disabled = false; $("file").disabled = false;
+}
+
+go.onclick = install;
+$("file").onchange = async (ev) => {
+  const f = ev.target.files[0];
+  if (!f) return;
+  const data = new Uint8Array(await f.arrayBuffer());
+  try {
+    const p = productOf(data);
+    if (!/^FM-1_\d+$/.test(p)) throw new Error(p);
+    fwsc = data; label = f.name; go.textContent = "Install " + f.name;
+    say(`${f.name} loaded (${p}): the button now installs it instead of TAKT.`);
+  } catch (e) { say(`${f.name} is not an FM-1 package.`, true); }
+};
+$("dl").onclick = () => {
+  const blob = new Blob(["<!DOCTYPE html>\n" + document.documentElement.outerHTML], { type: "text/html" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "TAKT-__VERSION__-installer.html"; a.click();
+};
+if (!navigator.requestMIDIAccess) noMidi("Web MIDI is not available here.");
+else if (window.top !== window.self) noMidi("This page is shown inside another page, which may block MIDI access.");
+try { log(`firmware ${productOf(fwsc)}, ${fwsc.length} bytes`); } catch (e) { log(e.message); }
+</script>
+</body>
+</html>

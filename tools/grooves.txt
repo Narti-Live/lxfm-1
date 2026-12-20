@@ -1,0 +1,377 @@
+# TAKT groove library: drum grids transcribed from Attack Magazine's "Beat Dissected" series, mapped to the
+# Vermona DRM1 MKIV (KICK, DRUM1 low tom/conga, DRUM2 high tom/conga, MULTI other percussion, SNARE, HH1, HH2, CLAP).
+# Toms/congas -> d1 (low) / d2 (high); rim, clave, cowbell, glitch, noise stab, woodblock -> multi;
+# shaker, ride, tambourine, 2nd hat -> hh2; closed/open hats -> hh1 (hh1o = open); layered kicks -> kick.
+#
+# One groove = two bars, 16ths numbered 1..16. "bar1 | bar2"; no "|" = both bars the same.
+# Suffix g = ghost (soft, added late by ENERGY), r = ratchet (two 32nds). hh1o/hh2o = open hat (overrides closed).
+# Voices left out are made by TAKT's own generator for the style. tools/takt_grooves.py writes tk_lib.inc.
+
+groove PHASE_FATALE HYPNO          # Phase Fatale: claps on every beat, a breakbeat snare over 4/4, hat call, conga answer
+kick  1 5 9 13
+clap  1g 5 9g 13
+snare 5 8g 10g 13 16g
+hh1   1g 2g 3 4g 5g 6g 7 8g 9g 10g 11 12g 13g 14g 15
+hh1o  3 7 11 15
+hh2   3 5
+d2    7 9g
+
+groove SILENT_SERVANT HYPNO PEAK   # raw hypnotic EBM: the first offbeat swapped every 2nd bar, tom roll grows
+kick  1 5 9 13
+hh2   1g 2g 3 4g 5g 6g 7 8g 9g 10g 11 12g 13g 14g 15 16g
+hh1   3 7 11 15 | 7 11 15
+multi | 3
+snare 5 13
+d1    | 14g 15 16
+
+groove PAULA_TEMPLE HYPNO          # dark cinematic: sparse events across the phrase, a backbeat every other bar
+kick  1 5 9 13
+hh1   3 7 11 15
+hh1o  | 5 9
+snare | 5
+multi | 11g 13
+
+groove ETHEREAL HYPNO DUB          # ethereal: closed hat off, open on the beats, a snare and a tom pair once each
+kick  1 5 9 13
+hh1   3 7 11 15
+hh2o  1g 5g 9g 13g
+snare 3g |
+d1    | 3 5g
+clap  | 13
+
+groove TRUNCATE HYPNO MINIMAL      # 'The Bell': three claves as a call (bar 1) and a response (bar 2)
+kick  1 5 9 13
+hh1   2g 3 6g 7 8g 10g 11 14g 15 16g
+d1    4 11 13 | 3 6 10 12
+d2    8 10 16 | 2 8 15
+multi 14 |
+
+groove ROLLING PEAK HYPNO GROOVE          # rolling techno: ghost kicks before 2 and 4, toms in a rolling line, scattered claps
+kick  1 4g 5 9 12g 13
+clap  2g 7 9g 14g 15 | 2g 7 9g 13 14g 15
+d1    3 11 12g 15
+d2    2g 6 8g 10 14g 16
+hh1   3 7 11 15
+hh2   2g 4g 6g 10g 12g
+
+groove DAVE_CLARKE PEAK GROOVE            # 909/808: galloping tom pairs, shaker 8ths, open hat on both beat and offbeat
+kick  1 5 9 13
+hh1   1g 2g 4g 5g 6g 8g 9g 10g 12g 13g 14g 16g
+hh1o  3 7 11 15
+hh2   1 3 5 7 9 11 13 15
+clap  5 13
+d1    1 2g 5 6g 9 10g 13 14g
+d2    3g 7g 11g 15g
+
+groove INDUSTRIAL PEAK             # industrial: galloping runs on 2 and 4, shaker every 2nd offbeat
+kick  1 5 9 13
+snare 5 13
+hh1   3 7 11 15
+hh2   7 15
+d1    1 3g 5 6g 7g 8 9 11g 13 14g 15g 16
+multi 6g 8 14g 16
+
+groove GRINDING PEAK               # grinding analogue: clap every beat, ghost kicks in bar 2, glitches
+kick  1 5 9 13 | 1 4g 5 9 13 16g
+clap  1g 5 9g 13 16g | 1g 5 9g 13
+hh1   4g 8g 12g 16g
+hh1o  1 5 9 13
+hh2   2g 3 6g 7 10g 11 14g 15
+multi 4 7g 10 15g | 4 7g 13 15g
+
+groove DARK_RUMBLE PEAK            # rumble: a long low drum on the off 8ths, ride, closed hats around the offbeat
+kick  1 5 9 13
+d1    3g 7g 11g 15g
+hh2   1 3g 5 7g 9 11g 13 15g
+hh1   2g 4g 10g 12g | 2g 4g 8g 10g 12g
+hh1o  3 12
+
+groove DARK_BERLIN PEAK DUB        # Ostgut: clap on the 2nd kick only, low tom as 2nd kick, noise stab, fills grow
+kick  1 5 9 13
+clap  5
+hh2o  5g 13g
+multi 9 | 9 12
+d1    7 15
+hh1o  3 7 11 15 | 3 7 11 14g 15
+
+groove MOTOR_CITY PEAK HOUSE GROOVE       # Detroit: rim never with a kick, syncopated 2nd hat
+kick  1 5 9 13
+snare 5 12g 13 16g
+multi 3 4g 7 10 12g 15 16g
+hh1   1 5 9 13
+hh1o  3 7 11 15
+hh2   4 6g 10 16g
+
+groove BELLEVILLE PEAK HOUSE GROOVE       # Belleville: the double open hat in bar 2
+kick  1 5 9 13
+clap  5 13
+hh1o  3 7 11 15 | 2 3 7 11 15
+hh1   2g 6g 8g 12g 14g | 5g 8g 14g
+hh2   4 10 16 | 4 10 12 16
+
+groove THUMPING PEAK               # thumping: the snare off 2 and 4, a long tom on the last offbeat
+kick  1 5 9 13
+hh2   1 5 9 13
+snare 3 7g 12 14g 16
+hh1   3 7 11 15
+d1    15
+d2    1 | 1 3
+
+groove DRIVEN_909 PEAK HOUSE GROOVE       # driven 909: clap on every kick, snare one per beat, a busy answer in bar 2
+kick  1 5 9 13
+clap  1 5 9 13 | 1 5 9 13 14g
+hh2   1 3 5 7 9 11 13 15
+multi 2 | 2 16
+snare 4g 7g 11g 15g | 2g 4 6g 7 8g 10g 11 12g 14 15
+
+groove PROGRESSIVE PEAK HYPNO      # progressive: bell and rim call (bar 1) and respond (bar 2)
+kick  1 5 9 13
+clap  1g 5 9g 13
+hh1   1g 2g 4g 5g 6g 8g 9g 10g 12g 13g 14g 16g
+hh1o  3 7 11 15
+multi 2 4 6 9 14 | 2 5 7 10 14 16
+d2    7 8g 10 12g 16 | 2 6 12 14g 15
+
+groove BIG_BEAT PEAK               # big beat techno: a second kick on the last two 16ths of every beat (the pump)
+kick  1 5 9 13
+d1    3g 4g 7g 8g 11g 12g 15g 16g
+multi 1 5 6g 9 13 14g
+hh1o  3 7 11 15
+d2    14
+
+groove CHUG_ANALOGUE PEAK DUB      # chugging analogue: the double kick 9-10 as turnaround, sparse open hats
+kick  1 5 9 13 | 1 5 9 10 13
+snare 5 13
+hh1   1g 2 3 5g 6 7 8 9g 11 13g 14 16
+hh1o  12 15
+hh2   7
+
+groove BASIC_CHANNEL DUB           # Basic Channel: offbeat open hat, snare+clap, one perc hit per bar
+kick  1 5 9 13
+hh1o  3 7 11 15
+snare 5 13
+clap  5g 13g
+multi 5 | 9
+
+groove ROLLING_DEEP DUB HOUSE MINIMAL DEEP      # rolling deep house: the soft open hat on the 10th division, shaker, toms
+kick  1 5 9 13
+hh1o  3 7 10g 11 15
+hh2   4 12
+d1    3 8 11
+d2    2 10
+
+groove DUSTED_DEEP DUB HOUSE MINIMAL DEEP       # dusted deep house: ghost kick on 7, ghost hats on 2 and 8
+kick  1 5 7g 9 13
+clap  5 13
+hh1   2g 3 7 8g 11 15
+
+groove SUBZERO MINIMAL DUB DEEP             # sub-zero minimal: brushy ghost on 8, ghost snare before the bar, rim 3 against 4
+kick  1 5 9 13
+hh1   3 7 8g 11 15
+hh2   3 7 11 15
+snare 5 13 16g
+multi 4 7 10
+
+groove MIN_HOUSE MINIMAL HOUSE DUB DEEP     # minimal house: glitch percussion mirroring the hat, tiny events after the backbeat
+kick  1 5 9 13
+snare 5 13
+clap  5g 13g
+hh1   3 7 11 15
+multi 3g 7g 11g 15g
+d2    6g 15g 16g
+
+groove CHUG_TECH MINIMAL HOUSE DEEP     # chugging tech house: ride on the beat, pedal hat in two lengths, snare before kick 3
+kick  1 5 9 13
+hh2   1g 5g 9g 13g
+hh1   3 11
+hh1o  7 15
+snare 5 8g 13
+clap  5 13
+
+groove UR_FINAL ELECTRO PEAK       # UR 'The Final Frontier': broken kick, dotted tom line, rim fills the gaps
+kick  1 3 7 11 14
+snare 5 13 15g 16
+clap  5 13
+hh1   1 2g 3 4g 5 6g 7 8g 9 10g 11 12g 13 14g 15 16g
+multi 1g 2g 3g 4g 8 10 11g 15 16g
+d2    8g 10 15 16g
+d1    1 4 7 10 13 15g
+
+groove CYBOTRON ELECTRO            # Cybotron 'Clear': hats in blocks of four, open hat with the snare
+kick  1 4 7 11 | 1 7 11
+snare 5 13
+clap  5 13
+hh1   1 2 3 4 9 10 11 12
+hh1o  5 13
+
+groove ROBOTNICK ELECTRO           # italo-electro: four to the floor 808, rim pairs, snare double at the end
+kick  1 5 9 13
+clap  5 13
+snare 5 13 | 5 13 15 16
+hh1   1 2g 4g 5 6g 8g 9 10g 12g 13 14g 16g
+hh1o  3 7 11 15
+multi 2 3g 6 7g 10 11g 14 15g
+
+groove MIAMI ELECTRO BREAKS        # Miami bass: the 'e' hats left out, cowbell figure
+kick  1 7 | 1 7 11 14
+snare 5 13
+clap  5 13
+hh1   1 3 4g 5 7 8g 9 11 12g 13 15 16g
+hh1o  2 |
+multi 1 3 7 9 11 15 | 1 3 7 9 11 12 15
+
+groove LOFI_ELECTRO ELECTRO        # lo-fi electro: four closed hats at the start, cowbell answers in bar 2
+kick  1 7 | 1 7 11 14
+snare 5 13
+hh1   1 2 4 |
+hh1o  3 7 11 15
+multi | 8 13
+
+groove CHICAGO21 HOUSE             # 21st-century Chicago: open hat on 8 (not 7), tambourine offbeats, rim pairs
+kick  1 5 9 13 | 1 5 9 13 15
+hh1   1 2g 4g 5 6g 7g 9 10g 12g 13 14g 16g
+hh1o  3 8 11 15
+clap  5 13 15g
+hh2   3 7 11 15
+multi 2 4 10 12
+
+groove CHICAGO80 HOUSE             # 80s Chicago: extra kicks are the jack, rim on 2 8 11 14
+kick  1 5 9 13 15g | 1 5 8g 9 13 15g
+snare 5 13
+clap  5 13 16g
+hh1   1g 2g 4g 5g 6g 8g 9g 10g 12g 13g 14g 16g
+hh1o  3 7 11 15
+multi 2 8 11 14 | 1 2 8 11 14
+
+groove JACKIN HOUSE                # jackin' house: kicks 3 and 11 in bar 2, two open hats, the 'thud' on 11 and 16
+kick  1 5 9 13 | 1 3 5 9 11 13
+snare 5 13
+clap  2g 5 9g 13 | 3 5 9g 11 13
+hh1o  3 11 15
+hh2o  7 14
+d1    11 16
+
+groove DEEP_TECH HOUSE MINIMAL DUB DEEP             # deep tech house: perc pairs around the clap, ghost snare in odd places
+kick  1 5 9 13
+hh1o  3 7 11 15
+hh2   1 2g 3 4g 5 6g 7 8g 9 10g 11 12g 13 14g 15 16g
+snare 5 8g 13 | 5 8g 11g 13
+clap  5 13
+d2    4 6 12 14
+
+groove SOULFUL HOUSE DEEP               # soulful deep house: mid hats, tambourine pairs
+kick  1 5 9 13
+snare 5 13
+clap  5 13
+hh1   1 4g 5 8g 9 10g 13 | 1 5 8g 9 10g 13
+hh1o  3 7 11 15
+hh2   2 7 10 15 16
+
+groove STRIPPED HOUSE DUB MINIMAL DEEP          # stripped deep house workout
+kick  1 5 9 13
+clap  5 13
+hh1o  3 7 11 15
+hh1   8g 16g
+
+groove JERSEY HOUSE                # 90s Jersey garage: kick 7 and the clap pulled to 12 in bar 2
+kick  1 5 9 13 | 1 5 7 9 13
+clap  5 13 | 5 10g 12
+snare 2g
+hh1o  3 7 11 15
+hh1   10g 14g | 2g 6g 12g 14g
+
+groove GHETTO HOUSE                # ghetto house: ghost kick near the end of the bar, one open hat in bar 2
+kick  1 5 9 13 15g
+clap  5 13
+hh1   3 4 7 11 15 | 3 4 7 15
+hh1o  | 11
+
+groove ROUGH HOUSE GROOVE                 # rough house: live tom, organic percussion, hat bursts
+kick  1 5 9 13
+clap  5 13 | 5 6g 9g 11g 13
+d1    2g 4 7
+d2    2g 8 10 16
+multi 3 11
+hh1   1g 2 3g 4 8g 9 10g 11 12
+hh2   1g 2g 3g 4g 5 6g 7g 8g 9g 10g 11g 12g 13 14g 15g 16g
+
+groove HOUSE90 HOUSE               # 90s house: a second snare on syncopated hits
+kick  1 5 9 13
+hh1o  3 7 11 15
+snare 5 10g 13 | 5 8g 10g 13 14g 16g
+clap  5 13
+hh1   2g 8g 10 16g | 2 10
+
+groove LOFI_HOUSE HOUSE DEEP            # lo-fi house: extra kicks in bar 2, short tom
+kick  1 5 9 13 | 1 5 6 9 13 16
+clap  5 13
+hh1   3 7 11 15
+d1    4 7g 10 16g | 2
+
+groove ORGANIC HOUSE GROOVE               # organic house: ghost open hats the 16th before, shaker 16ths
+kick  1 5 9 13
+clap  5 13 | 5 10g 13
+hh1o  2g 3 7 10g 11 15
+hh2   1g 2g 3 4g 5g 6g 7 8g 9g 10g 11 12g 13g 14g 15 16g
+
+groove ARMANDO HOUSE               # Armando acid house: rim fills the gap between kick and open hat
+kick  1 5 9 13
+hh1   1g 2 4 5g 6 8 9g 10 12 13g 14 16
+hh1o  3 7 11 15
+multi 12 | 1 12
+
+groove BREAKBEAT_TECHNO BREAKS ELECTRO     # breakbeat techno: the kick on 1 and the bar's last offbeat, open hats
+kick  1 15
+snare 5 13
+hh1o  3 5g 7 11 15 | 3 5g 7 11g 15
+hh1   2g 10g
+
+groove BICEP BREAKS ELECTRO                # Bicep-style: snare 13 -> 11 in bar 2, ride loud with snares, two-note congas
+kick  1 7
+snare 5 10g 13 | 5 11
+hh2   1g 2g 3g 4g 5 6g 7g 8g 9g 10g 11g 12g 13 14g 15g 16g
+multi 3g 8g 12g
+d1    1 7
+d2    4 10
+
+groove SKIPPY BREAKS               # skippy broken techno: bar 2 starts without a kick, sticks around snare and clap
+kick  1 8 13 | 8 12
+snare 5
+clap  11 | 13
+hh1   3 7 11 15
+hh2   1 9 | 1 4 9 15g 16g
+multi 4 6 12 | 4 6 10 13
+d2    | 1 4
+
+groove BROKEN_HOUSE BREAKS HOUSE   # broken house: kick off the grid, woodblock mirrors it, one open hat
+kick  1 6 8 12 | 1 6 8 12 15
+clap  5 13
+hh1   1 4g 5 8 10g 11g 13 15g 16g | 1 4g 5 6 8 10g 11g 13 15g 16g
+hh1o  12
+multi 6 12
+
+groove SKEE_MASK BREAKS            # Skee Mask: kick shifted an 8th in the answer bar, break hats with ghosts
+kick  1 11 | 3 11
+clap  5 13
+hh1   1 2g 3 4g 5 6g 7 8g 9 10g 11 12g 13 14g 15 16g
+hh2   2g 8g 10g
+
+groove PEARSON BREAKS              # Pearson Sound: breakbeat kick, rim louder with the clap, bongos
+kick  1 4 11 15 | 1 4 11
+clap  5 13 | 5 13 16g
+multi 4g 5 7g 12g 13 14g
+d2    6 14g
+hh2   1g 2g 3g 4g 5g 6g 7g 8g 9g 10g 11g 12g 13g 14g 15g 16g
+
+groove BB_HOUSE BREAKS HOUSE       # breakbeat house: 909 hats soft on the beats, a ghost open hat on 4
+kick  1 7 11 | 1 4 11
+snare 5 13
+clap  5 13
+hh1   1g 5g 9g 13g
+hh1o  3 4g 7 11 15 | 3 4g 7 11 15 16
+
+groove LOFI_BREAKS BREAKS          # lo-fi breaks fusion: amen snares under a four-floor kick, ride 8ths
+kick  1 5 9 13
+snare 5 8g 10g 13 15g
+hh1   1g 2g 3g 4g 5g 6g 7g 8g 9g 10g 11g 12g 13g 14g 15g 16g
+hh2   1 3 5 7 9 11 13 15

@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>TAKT — generative techno MIDI sequencer for the FM-1</title>
+<style>
+/*__FONTS__*/
+/* An instrument panel in the Scandinavian groovebox manner: charcoal steel, grey rubber encoders, dark keys whose
+ * LEDs carry the colour, small condensed capitals printed on the panel, a black OLED window. One accent: the LED red. */
+:root{
+  --steel:#1c1d1f; --steel2:#232427; --edge:#3a3b3f; --print:#d9d9d6; --print2:#8d8e91; --led:#ff3b2f; --ledoff:#3a1714;
+  --rubber:#55575c; --rubber2:#3e4044; --key:#2a2b2e; --key2:#202124; --glass:#050505;
+  --sans:"Barlow Semi Condensed","Arial Narrow",system-ui,sans-serif; --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:#0b0b0c;color:var(--print);font:14px/1.45 var(--sans)}
+main{max-width:1000px;margin:0 auto;padding:22px 16px 60px}
+header{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;margin-bottom:14px}
+h1{font:600 28px/1 var(--sans);letter-spacing:.32em;margin:0}
+.sub{color:var(--print2);font-size:13.5px;letter-spacing:.02em}
+.dev{background:linear-gradient(180deg,var(--steel2),var(--steel) 40%);border:1px solid var(--edge);border-radius:10px;padding:20px 20px 16px;position:relative;
+  box-shadow:0 1px 0 #ffffff14 inset,0 -1px 0 #00000080 inset,0 24px 50px #000a}
+.dev::before{content:"TAKT";position:absolute;left:22px;top:6px;font:600 10px/1 var(--sans);letter-spacing:.5em;color:var(--print2)}
+.dev::after{content:"GENERATIVE MIDI SEQUENCER";position:absolute;right:22px;top:6px;font:500 10px/1 var(--sans);letter-spacing:.3em;color:var(--print2)}
+.top{display:grid;grid-template-columns:minmax(240px,380px) 1fr;gap:22px;align-items:start;margin-top:6px}
+.screen{background:var(--glass);border-radius:4px;padding:10px;border:1px solid #000;box-shadow:0 0 0 1px #ffffff12,0 0 0 4px #121314,inset 0 0 18px #000}
+canvas#lcd{width:100%;aspect-ratio:1;image-rendering:pixelated;display:block;filter:drop-shadow(0 0 1.5px #ffffff30)}
+.ctl{display:flex;flex-direction:column;gap:18px;padding-top:4px}
+.row{display:flex;gap:12px;justify-content:space-between}
+.knob{flex:1;display:flex;flex-direction:column;align-items:center;gap:5px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:ns-resize;min-width:0}
+.knob svg{width:100%;max-width:70px;height:auto;display:block}
+.knob .nm{font:600 10.5px/1.1 var(--sans);letter-spacing:.12em;color:var(--print);text-align:center;white-space:nowrap;text-transform:uppercase}
+.knob .val{font:500 12px/1 var(--mono);color:var(--print2);min-height:12px}
+.btns{display:grid;grid-template-columns:repeat(7,1fr);gap:10px 10px;margin-top:20px}
+.b{background:linear-gradient(180deg,#303134,var(--key));border:1px solid #111;border-radius:5px;padding:16px 2px 7px;text-align:center;user-select:none;-webkit-user-select:none;
+  -webkit-touch-callout:none;touch-action:none;cursor:pointer;position:relative;box-shadow:0 1px 0 #ffffff12 inset,0 2px 3px #0008}
+.b:active,.b.dn{background:linear-gradient(180deg,#26272a,#1e1f21);box-shadow:0 1px 2px #000a inset;transform:translateY(1px)}
+.b .l{font:600 12px/1 var(--sans);letter-spacing:.14em;color:var(--print)}
+.b .h{font:500 10px/1 var(--sans);letter-spacing:.06em;color:var(--print2);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-transform:uppercase}
+.b .led{position:absolute;top:6px;left:50%;width:14px;margin-left:-7px;height:3px;border-radius:2px;background:var(--ledoff)}
+.b.on .led{background:var(--led);box-shadow:0 0 6px var(--led),0 0 1px #fff8}
+.kbd{position:relative;margin-top:20px;height:150px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none}
+.w,.k{position:absolute;top:0;border-radius:4px;cursor:pointer;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;padding-bottom:8px}
+.w{background:linear-gradient(180deg,#333437,var(--key));height:100%;border:1px solid #111;color:var(--print);box-shadow:0 1px 0 #ffffff10 inset,0 2px 3px #0008}
+.k{background:linear-gradient(180deg,#17181a,#101112);height:58%;z-index:2;border:1px solid #000;color:var(--print2);box-shadow:0 3px 5px #000c}
+.w::before,.k::before{content:"";position:absolute;top:7px;left:50%;width:42%;margin-left:-21%;height:3px;border-radius:2px;background:var(--ledoff)}
+.w.lit::before,.k.lit::before{background:var(--led);box-shadow:0 0 6px var(--led)}
+.w .t,.k .t{font:600 10px/1 var(--sans);writing-mode:vertical-rl;transform:rotate(180deg);letter-spacing:.12em}
+.w .g{font:500 9px/1 var(--sans);color:var(--print2);margin-top:5px;letter-spacing:.08em}
+.w.dn{background:#242528;transform:translateY(1px)}.k.dn{background:#0c0c0d}
+.zones{display:flex;font:600 10px/1 var(--sans);color:var(--print2);margin-top:8px;letter-spacing:.22em}
+.zones span{text-align:center;border-top:1px solid #45464a;padding-top:5px}
+.start{position:absolute;inset:0;border-radius:10px;background:#0b0b0ce6;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;z-index:5;cursor:pointer}
+.start .big{font:600 18px/1 var(--sans);letter-spacing:.36em;border:1px solid var(--print);color:var(--print);padding:16px 26px 16px 32px;border-radius:3px}
+.start .big::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--led);box-shadow:0 0 8px var(--led);margin-right:14px;vertical-align:2px}
+.start .s{color:var(--print2);font-size:13px;text-align:center;max-width:320px;letter-spacing:.04em}
+section.panel{margin-top:20px;background:#121314;border:1px solid #26272a;border-radius:8px;padding:16px 18px}
+section.panel h2{font:600 11px/1 var(--sans);letter-spacing:.3em;color:var(--print2);margin:0 0 14px;padding-bottom:9px;border-bottom:1px solid #26272a}
+.sliders{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px 20px}
+.sliders label{display:flex;flex-direction:column;gap:5px;font:600 11px/1 var(--sans);letter-spacing:.08em;color:var(--print2);text-transform:uppercase}
+.sliders input[type=range]{width:100%;accent-color:var(--print)}
+.opts{display:flex;flex-wrap:wrap;gap:12px 22px;align-items:center;margin-top:14px;font-size:13.5px}
+select{background:#1b1c1e;color:var(--print);border:1px solid #3a3b3f;border-radius:4px;padding:5px 8px;font:inherit}
+.help{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:6px 26px;font-size:14px;color:#c9c9c6}
+.help b{font:600 12.5px/1 var(--sans);letter-spacing:.1em;color:var(--print)}
+.note{color:var(--print2);font-size:13px;margin-top:12px}
+#scroller{position:fixed;top:0;right:0;bottom:0;width:30px;z-index:20;touch-action:none;background:#ffffff08;border-left:1px solid #ffffff14;display:none}
+#scroller .th{position:absolute;left:4px;right:4px;border-radius:4px;background:#5a5c61;opacity:.9}
+#scroller .th::after{content:"";position:absolute;left:50%;top:50%;width:10px;height:14px;transform:translate(-50%,-50%);
+  background:repeating-linear-gradient(#0008 0 2px,transparent 2px 5px)}
+@media (pointer:coarse),(max-width:720px){#scroller{display:block}main{padding-right:38px!important}}
+@media (max-width:720px){
+  .top{grid-template-columns:1fr}
+  .screen{max-width:380px;margin:0 auto;width:100%}
+  .btns{grid-template-columns:repeat(7,1fr);gap:6px}
+  .b .h{font-size:8.5px}
+  .kbd{height:128px}
+  main{padding:12px 8px 50px}
+  .dev{padding:18px 10px 12px}
+  .dev::after{display:none}
+}
+</style>
+</head>
+<body>
+<div id="scroller" aria-label="scroll the page"><div class="th"></div></div>
+<main>
+<header>
+  <h1>TAKT <span style="font-size:15px;letter-spacing:.2em;color:var(--print2)">0.99.7</span></h1>
+  <div class="sub">The FM-1 firmware's own sequencer and tuner, running in your browser: a Vermona DRM1-style kit, an analog-style SYN A and a 303-style SYN B.</div>
+</header>
+
+<div class="dev" id="dev">
+  <div class="start" id="start">
+    <div class="big">TAP TO START</div>
+    <div class="s">Then press PLAY. On an iPhone, turn the silent switch off.</div>
+  </div>
+  <div class="top">
+    <div class="screen"><canvas id="lcd" width="240" height="240"></canvas></div>
+    <div class="ctl">
+      <div class="row" id="encs"></div>
+      <div class="row" id="knobs"></div>
+    </div>
+  </div>
+  <div class="btns" id="btns"></div>
+  <div class="kbd" id="kbd"></div>
+  <div class="zones" id="zones"></div>
+</div>
+
+<section class="panel">
+  <h2>BROWSER SOUND (NOT PART OF THE FIRMWARE): DRM1-STYLE DRUMS · SYN A ANALOG-STYLE · SYN B 303-STYLE</h2>
+  <div class="sliders" id="snd"></div>
+  <div class="opts">
+    <label>303 wave <select id="wave"><option value="sawtooth">saw</option><option value="square">square</option></select></label>
+    <label>Tuner listens to <select id="tunein"><option value="synth">the page's synth in focus</option><option value="mic">microphone (a real synth)</option><option value="off">nothing</option></select></label>
+    <label><input type="checkbox" id="driftOn"> the page's synths drift</label>
+    <label id="midiwrap" hidden>MIDI out <select id="midiout"><option value="">none</option></select></label>
+    <label id="mutewrap" hidden><input type="checkbox" id="mutebrowser"> silence browser sound while MIDI out is on</label>
+  </div>
+  <div class="note">Try the tuner: press REC, set "SYN A out of tune" or tick "drift", and watch the screen. While stopped, REC holds the root so you can tune; while playing it measures every note. With MIDI out on (Chrome or Edge on a computer), this page plays a real DRM1 and Nyx from a USB MIDI interface. The firmware sends the same notes from the FM-1's headphone jack.</div>
+</section>
+
+<section class="panel">
+  <h2>WIRING THE REAL THING</h2>
+  <div class="help" style="grid-template-columns:1fr">
+    <div><b>1</b> FM-1 headphone jack (volume all the way up) → stereo 3.5 mm cable → TRS <b>Type A</b>-to-DIN adapter → Vermona DRM1 MIDI IN.</div>
+    <div><b>2</b> DRM1 MIDI THRU → Roland T-8 MIDI IN. T-8 MIDI OUT → the Nyx's MIDI IN. The T-8's <b>MIDI thru</b> setting must stay On (its default).</div>
+    <div><b>3</b> Channels: DRM1 on 10, T-8 <b>bass</b> on 2 (its default) = SYN B, Nyx on 1 = SYN A. Set the T-8's <b>rhythm</b> channel to OFF, or it plays its own drums on channel 10 too.</div>
+    <div><b>3a</b> Nyx to channel 1: GLO → SYNTH LEARN → SYN A (only SYN A's notes play). Flip the Nyx's OMNI/CHAN switch to <b>OMNI</b>, then back to <b>CHAN</b> while those notes play. Left on OMNI, the Nyx plays the drums' and the T-8's notes too.</div>
+    <div><b>3b</b> Nyx MONO/DUO switch: <b>DUO</b> plays TAKT's two-note chords (GLO SYN A NOTES 2, the default). On <b>MONO</b>, set SYN A NOTES to 1, or the Nyx plays the chord's top note instead of the melody.</div>
+    <div><b>4</b> T-8 delay in time: GLO → CLOCK OUT → <b>CLOCK ONLY</b> (tempo without start / stop, so the T-8's own pattern stays still), and on the T-8: MENU → dSyn ON. ON also sends start and stop.</div>
+    <div><b>5</b> Tuner: Nyx audio out → a <b>mono</b> 3.5 mm cable → FM-1 MIDI IN. Start with the Nyx's volume low and raise it until the tuner shows a note. A stereo cable won't work. Let the Nyx warm up 10 minutes. Vibrato and reverb MIX to zero. Tune <b>OSC 1 alone</b> (OSC 2 LVL at 0) with TUNE, then <b>OSC 2 alone</b> (OSC 1 LVL at 0) with DTN. An octave off counts as in tune. WRONG NOTE or UNSTEADY with both oscillators up means OSC 2 is fighting OSC 1. The MIDI IN loads the signal, so don't send the same Nyx output to the PA at the same time: use a mixer aux send, or re-patch after tuning.</div>
+    <div><b>5a</b> NYX FILTER (GLO → SYNTH MOVES): one patch cable on the Nyx, <b>MOD → CUT</b>. TAKT sends the mod wheel (CC 1) and the Nyx's MOD jack opens the filter over where its CUTOFF knob sits: with SYN A's energy, closing for breakdowns, opening through build-ups, wide on drops. FILTER RANGE sets how far.</div>
+    <div><b>5b</b> ACID MOVES (in a GIG): the T-8 takes no controller messages, so TAKT shapes its accents and slides through the night, and the screen tells you when to ride its CUTOFF. Set the T-8's bass accent (b ACC in its menu) high.</div>
+    <div><b>4a</b> T-8 SIDECHAIN (GLO → SYNTHS, OFF until set): the T-8's bass ducks on the DRM1's kick. On the T-8: MENU → rhyCh → 11 (its rhythm channel), turn its BD LEVEL to 0, set SC (side chain depth) and SC trigger source = bd, and SC ducking on the bass. On the FM-1: T-8 SIDECHAIN → CH 11. Every DRM1 kick that plays (not a muted, killed or breakdown one) is sent to the T-8's silent BD at the same moment.</div>
+    <div><b>5c</b> NTS-1 CHORDS (GLO → SYNTHS, OFF until you set it): load the <b>CHORDWAVE</b> oscillator onto the Korg NTS-1 (mk1) and pick it as its OSC. Set GLO NTS-1 CHORDS to its channel (3 is free; TAKT skips channels the other synths or the drums use). Then every chord step SYN A plays also goes to the NTS-1 as a full chord, up to four notes, always in the key and scale. TAKT sets the chord type with the NTS-1's ALT knob (CC 55); you play the SHAPE knob to sweep the wavetable. The NTS-1 has no MIDI THRU and the Nyx has none either, so feed it from a <b>MIDI thru box</b> (FM-1 → thru box → DRM1, T-8, Nyx, NTS-1). Check it with GLO → SYNTH LEARN → NTS-1: a minor 7th chord each beat.</div>
+    <div><b>6</b> No notes, or wrong ones: GLO → CABLE TEST ON. Try JACK POLARITY B first, then JACK EDGE and JACK LEVEL, until every beat lands.</div>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>CONTROLS</h2>
+  <div class="help">
+    <div><b>PLAY</b> start / stop (in a GIG: <b>hold 1 s</b> to stop, a tap does nothing; style keys need two presses) &nbsp; <b>SEQ</b> triplets for both synths (hold SEQ + tap PLAY: tap tempo)</div>
+    <div><b>A crash</b> and TAKT plays on from the next bar by itself; <b>a power cut</b> and it asks at power-on: PLAY goes on from that minute, HOME starts fresh</div>
+    <div><b>OCT−</b> new drums: often one of 50 grooves transcribed from Attack Magazine's Beat Dissected grids (the screen says GRID and its name), otherwise generated (HYPNO makes its own polymetric loops over a steady kick; there K1 goes from breakdown under 10 %, ambient beat to 20 %, experimental opening to 40 %, building, to peak at 100 %). TAKT remembers the last 48 patterns and lines and always makes one that differs from all of them, so one style carries a 3-hour set &nbsp; <b>OCT+</b> new line for the synth in focus</div>
+    <div><b>ARP</b> (hold) BASS KILL: the kick and the T-8 out at once, back on the next bar's one when you let go &nbsp; <b>SEQ + ARP</b> focus SYN A (Nyx) / SYN B (T-8): new line, speed, length, gate, mute and the tuner act on it</div>
+    <div><b>REC</b> tuner: what the synth plays vs. what's sent, drift</div>
+    <div><b>White keys 1–8</b> new pattern for one drum</div>
+    <div><b>White keys 9–16</b> mute that drum</div>
+    <div><b>Black keys 1–10</b> style, from the most chill to the hardest: trip hop, dub, deep, minimal, house, electro, breaks, hypno, peak, groove (or GLO → STYLE)</div>
+    <div><b>Black key 11</b> HIGH ENERGY on / off (LED lit, HI on the screen): every pattern hit plays, closed hats on every 16th, the T-8 bass rolls on 16ths (octave on the off-beats, a breath before some ones), the Nyx fills its gaps on 8ths. Breakdowns, BASS KILL, mutes and triplets keep their silence.</div>
+    <div><b>EDIT</b> vary &nbsp; <b>HOME</b> undo</div>
+    <div><b>K1</b> drum energy (kick thins out only below 12 o'clock)</div>
+    <div><b>K2</b> drum probability (kick and hats keep their pattern)</div>
+    <div><b>K3 / K4</b> energy / probability of both synths together</div>
+    <div><b>SELECT</b> its division &nbsp; <b>ALGORITHM</b> its steps (2–64)</div>
+    <div><b>PRESETS</b> tempo 80–160</div>
+    <div><b>FX</b> fill while held &nbsp; <b>ENV</b> gate &nbsp; <b>LFO</b> evolve</div>
+    <div><b>SCL</b> mute the synth in focus (hold + key: root)</div>
+    <div><b>GLO</b> drum steps 8 / 16 / 32 / 64, style, key (G minor by default), call &amp; response, swing (AUTO per genre), drum steps, swing, channels, octaves, jack</div>
+    <div><b>SAVE</b> save the settings (kept in this browser)</div>
+  </div>
+  <div class="note">Knobs: drag up / down (or the mouse wheel). On a phone, scroll the page with the slider on the right edge. Everything on the screen and every note comes from the firmware's C code compiled to WebAssembly; only the sounds are the page's own.</div>
+</section>
+</main>
+
+<script>
+"use strict";
+const WASM_B64="__WASM__";
+const FS=44100, LOOK=0.12;
+const DIVN=["1/32","1/16T","1/16","1/8T","1/8","1/4T","1/4","1/2"], DIVT=["1/32T","1/16T","1/16T","1/8T","1/8T","1/4T","1/4T","1/2T"];
+const WHITE=[0,2,4,6,7,9,11,12,14,16,18,19,21,23,24,26];
+const BLACK=[1,3,5,8,10,13,15,17,20,22,25];
+const DRUMS=["KICK","D1","D2","MULTI","SNARE","HAT1","HAT2","CLAP"];
+const BLK=["TRIP","DUB","DEEP","MIN","HOUSE","ELEC","BREAKS","HYPNO","PEAK","GROOVE","HI"];
+const BUTTONS=[[0,"OCT−","drums"],[1,"OCT+","new line"],[2,"FX","fill"],[3,"SCL","mute syn"],[4,"ENV","gate"],[5,"LFO","evolve"],[6,"EDIT","vary"],
+  [7,"GLO","settings"],[8,"HOME","undo"],[9,"SAVE","save"],[10,"ARP","bass kill"],[11,"SEQ","triplets"],[13,"REC","tuner"],[12,"PLAY","play"]];
+
+let X, mem, ctx=null, t0=0, started=false, midiOut=null;
+const $=id=>document.getElementById(id);
+
+/* ---------------- wasm */
+async function boot(){
+  const bin=Uint8Array.from(atob(WASM_B64),c=>c.charCodeAt(0));
+  const {instance}=await WebAssembly.instantiate(bin,{});
+  X=instance.exports; mem=X.memory;
+  const fl=new Uint8Array(mem.buffer,X.sim_flash(),X.sim_flash_size());
+  let saved=null; try{saved=localStorage.getItem("takt_flash")}catch(e){}
+  if(saved&&saved.length){const b=Uint8Array.from(atob(saved),c=>c.charCodeAt(0)); if(b.length===fl.length) fl.set(b); else fl.fill(255);} else fl.fill(255);
+  X.sim_init((Math.random()*4294967295)>>>0);
+  buildPanel(); requestAnimationFrame(frame); setInterval(pump,20); setInterval(keepFlash,1500);
+}
+let flashSum=-1;
+function keepFlash(){
+  const fl=new Uint8Array(mem.buffer,X.sim_flash(),X.sim_flash_size()); let s=0;
+  for(let i=0;i<fl.length;i++) s=(s*31+fl[i])|0;
+  if(s===flashSum) return;
+  if(flashSum!==-1){let b="";for(let i=0;i<fl.length;i++) b+=String.fromCharCode(fl[i]); try{localStorage.setItem("takt_flash",btoa(b))}catch(e){}}
+  flashSum=s;
+}
+
+/* ---------------- the clock: the firmware's 256-sample blocks, ahead of the audio */
+function pump(){
+  if(!started) return;
+  const now=ctx.currentTime;
+  if(X.sim_samples()/FS+t0 < now-0.5) t0=now-X.sim_samples()/FS+0.05;   /* a background tab fell behind */
+  const dch=X.sim_knob(8)-1, ach=X.sim_knob(9)-1, bch=X.sim_knob(12)-1;
+  X.sim_now(Math.max(0,Math.floor((ctx.currentTime-t0)*FS))>>>0);
+  routeTuner(X.sim_knob(13));
+  while(X.sim_samples()/FS+t0 < now+LOOK){
+    X.sim_block();
+    const n=X.sim_ev_count(); if(!n) continue;
+    const T=new Uint32Array(mem.buffer,X.sim_ev_time(),n), P=new Uint32Array(mem.buffer,X.sim_ev_pkt(),n);
+    for(let i=0;i<n;i++) midiEvent(t0+T[i]/256/FS, P[i]>>>0, dch, ach, bch);
+    X.sim_ev_clear();
+  }
+}
+function midiEvent(t,p,dch,ach,bch){
+  const cin=p&15, st=(p>>>8)&255, d1=(p>>>16)&127, d2=(p>>>24)&127;
+  if(midiOut){
+    const bytes=cin===15?[st]:((st&0xF0)===0xC0||(st&0xF0)===0xD0)?[st,d1]:[st,d1,d2];
+    try{midiOut.send(bytes, performance.now()+Math.max(0,(t-ctx.currentTime))*1000)}catch(e){}
+  }
+  if(midiOut&&$("mutebrowser").checked) return;
+  if(cin===15) return;
+  const ch=st&15, ty=st&0xF0;
+  const on=ty===0x90&&d2>0, off=ty===0x80||(ty===0x90&&d2===0);
+  if(ch===dch&&on) drum(d1,d2/127,t);
+  else if(ch===bch){ if(on) bassOn(d1,d2,t); else if(off) bassOff(d1,t); }
+  else if(ch===ach){ if(on) synAOn(d1,d2,t); else if(off) synAOff(d1,t); }
+}
+
+/* ---------------- sound: DRM1-style kit */
+const S={master:.7,drums:.85,bass:.36,syna:.49,kick:47,kdec:.55,cut:260,res:.72,env:.6,dec:.35,acc:.7,drive:.35,acut:900,adetune:0,bdetune:0};
+let noiseBuf, drumBus, bassBus, bassShaper, master, synABus, chokes={};
+function initAudio(){
+  ctx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:"interactive"});
+  master=ctx.createGain(); master.gain.value=S.master;
+  const comp=ctx.createDynamicsCompressor(); comp.threshold.value=-14; comp.knee.value=6; comp.ratio.value=6; comp.attack.value=.002; comp.release.value=.12;
+  const out=ctx.createGain(); out.gain.value=1.1; window._out=out;
+  master.connect(comp); comp.connect(out); out.connect(ctx.destination);
+  drumBus=ctx.createGain(); drumBus.gain.value=S.drums; drumBus.connect(master);
+  bassShaper=ctx.createWaveShaper(); setDrive(); bassBus=ctx.createGain(); bassBus.gain.value=S.bass;
+  bassShaper.connect(bassBus); bassBus.connect(master);
+  synABus=ctx.createGain(); synABus.gain.value=S.syna; synABus.connect(master);
+  initTuner();
+  noiseBuf=ctx.createBuffer(1,FS,ctx.sampleRate); const d=noiseBuf.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
+}
+function setDrive(){const k=1+S.drive*14,n=1024,c=new Float32Array(n);for(let i=0;i<n;i++){const x=i/(n-1)*2-1;c[i]=Math.tanh(k*x)/Math.tanh(k)}bassShaper.curve=c}
+function noise(t,dur){const s=ctx.createBufferSource();s.buffer=noiseBuf;s.start(t,Math.random()*.5);s.stop(t+dur);return s}
+function vca(t,peak,dec,att=.001){const g=ctx.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(peak,t+att);g.gain.exponentialRampToValueAtTime(.0001,t+att+dec);return g}
+function filt(type,f,q=.7){const b=ctx.createBiquadFilter();b.type=type;b.frequency.value=f;b.Q.value=q;return b}
+function chain(...n){for(let i=0;i<n.length-1;i++) n[i].connect(n[i+1]);return n[n.length-1]}
+function metal(t,dur){const out=ctx.createGain();out.gain.value=.17;for(const f of [205.3,304.4,369.6,522.7,540,800]){const o=ctx.createOscillator();o.type="square";o.frequency.value=f;o.connect(out);o.start(t);o.stop(t+dur)}return out}
+function choke(group,t){const g=chokes[group];if(g){try{g.gain.cancelScheduledValues(t);g.gain.setTargetAtTime(0,t,.006)}catch(e){}chokes[group]=null}}
+/* Drum voices modelled on the Vermona DRM1 MKIV's eight analog channels: KICK (sine, pitch bend, attack click,
+   a little drive), DRUM 1 / DRUM 2 (one oscillator with BEND, ATTACK click and NOISE: toms, congas), MULTI (three
+   parallel oscillators, PITCH 2 / PITCH 3 detuned, bend, high-pass: cowbell / metallic perc), SNARE (two tuned
+   oscillators + snappy noise), HIHAT 1 / HIHAT 2 (metallic square clusters + noise; HH2 brighter, cymbal-like open),
+   CLAP (noise bursts + tail). Closed hats choke their open note. */
+let drmDrive=null;
+function drmShaper(){if(drmDrive)return drmDrive;drmDrive=ctx.createWaveShaper();const n=1024,c=new Float32Array(n);for(let i=0;i<n;i++){const x=i/(n-1)*2-1;c[i]=Math.tanh(2.2*x)/Math.tanh(2.2)}drmDrive.curve=c;drmDrive.connect(drumBus);return drmDrive}
+function osc(type,f,t,dur){const o=ctx.createOscillator();o.type=type;o.frequency.setValueAtTime(f,t);o.start(t);o.stop(t+dur);return o}
+function click(t,v,f,B){chain(noise(t,.006),filt("bandpass",f,1.2),vca(t,v,.004),B)}
+function cluster(t,dur,fs,out){const m=ctx.createGain();m.gain.value=.16;for(const f of fs)osc("square",f,t,dur).connect(m);return m}
+function drum(note,v,t){
+  const B=drumBus;
+  switch(note){
+  case 36:{ /* KICK: deep round sine, fast bend, click, driven */
+    const D=drmShaper(),o=osc("sine",S.kick*4,t,S.kdec+.1);
+    o.frequency.exponentialRampToValueAtTime(S.kick*1.35,t+.018);o.frequency.exponentialRampToValueAtTime(S.kick,t+.09);o.frequency.exponentialRampToValueAtTime(S.kick*.94,t+S.kdec);
+    const g=ctx.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v*1.05,t+.0015);g.gain.setTargetAtTime(v*.8,t+.002,.06);g.gain.exponentialRampToValueAtTime(.0001,t+S.kdec+.05);
+    chain(o,g,D);click(t,v*.35,3200,B);break}
+  case 45: case 50:{ /* DRUM 1 (low) / DRUM 2 (high): oscillator + BEND + ATTACK + a touch of NOISE */
+    const lo=note===45,f=lo?98:174,dec=lo?.36:.24,o=osc("triangle",f*1.9,t,dec+.1);
+    o.frequency.exponentialRampToValueAtTime(f,t+.035);o.frequency.exponentialRampToValueAtTime(f*.93,t+dec);
+    chain(o,vca(t,v*.56,dec),B);
+    const s=osc("sine",f*1.5,t,dec);chain(s,vca(t,v*.12,dec*.5),B);
+    click(t,v*.22,lo?1800:2600,B);chain(noise(t,.05),filt("bandpass",f*5,1.5),vca(t,v*.08,.035),B);break}
+  case 56:{ /* MULTI: three parallel oscillators (pitch, pitch 2, pitch 3), slight down bend, high-pass */
+    const m=ctx.createGain();m.gain.value=.24;
+    for(const r of [1,1.493,2.08]){const o=osc("square",560*r,t,.3);o.frequency.exponentialRampToValueAtTime(560*r*.96,t+.2);o.connect(m)}
+    const g=ctx.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v*.55,t+.0012);g.gain.exponentialRampToValueAtTime(v*.14,t+.03);g.gain.exponentialRampToValueAtTime(.0001,t+.2);
+    chain(m,filt("highpass",620,.8),filt("lowpass",5200,.7),g,B);break}
+  case 38:{ /* SNARE: two tuned oscillators (with a bend) + snappy noise */
+    for(const [f,a,d] of [[196,.27,.11],[348,.14,.07]]){const o=osc("sine",f*1.25,t,.2);o.frequency.exponentialRampToValueAtTime(f,t+.02);chain(o,vca(t,v*a,d),B)}
+    chain(noise(t,.32),filt("highpass",1800),filt("peaking",5200,1.2),vca(t,v*.28,.17),B);click(t,v*.12,4000,B);break}
+  case 39:{ /* CLAP: four noise bursts, then a short room tail */
+    const g=ctx.createGain();g.gain.setValueAtTime(0,t);
+    for(let i=0;i<4;i++){const s=t+i*.009;g.gain.setValueAtTime(v*(i===3?2.2:1.7),s);g.gain.exponentialRampToValueAtTime(v*.08,s+.0075)}
+    g.gain.setValueAtTime(v*1.4,t+.036);g.gain.exponentialRampToValueAtTime(.0001,t+.3);
+    chain(noise(t,.34),filt("bandpass",1050,1.6),filt("highpass",650),g,B);break}
+  case 44: case 46:{ /* HIHAT 1: metallic cluster + noise, open chokes on closed */
+    const open=note===46;choke(1,t);const dur=open?.42:.05;
+    const g=vca(t,v*.75,open?.34:.04),m=ctx.createGain();
+    chain(cluster(t,dur+.05,[296,447,531,713,862,1043]),m);chain(noise(t,dur+.05),vca(t,.35,dur+.03),m);
+    chain(m,filt("highpass",7600,.9),filt("peaking",10500,1.4),g,B);
+    if(open) chokes[1]=g;break}
+  case 49: case 51:{ /* HIHAT 2: brighter, thinner; open = a short cymbal */
+    const open=note===51;choke(2,t);const dur=open?.6:.035;
+    const g=vca(t,v*.6,open?.5:.03),m=ctx.createGain();
+    chain(cluster(t,dur+.05,[343,512,609,817,1007,1237]),m);chain(noise(t,dur+.05),vca(t,.5,dur+.03),m);
+    chain(m,filt("highpass",9000,.8),filt("peaking",12500,1),g,B);
+    if(open) chokes[2]=g;break}
+  default:{ const g=vca(t,v*.3,.05);chain(noise(t,.08),filt("bandpass",3000,2),g,B)}
+  }
+}
+
+/* ---------------- sound: 303-style bass (saw/square, 2 x 12 dB resonant low-pass, accent, slide) */
+const mtof=n=>440*Math.pow(2,(n-69)/12);
+let voices=[];
+function bassOn(n,vel,t){
+  const acc=vel>=120;
+  const held=voices.find(v=>!v.rel&&v.t<t-.002);
+  if(held){ /* a new note while the last still sounds: slide into it */
+    held.o.frequency.setTargetAtTime(mtof(n),t,.022);held.n=n;
+    if(acc){envFilter(held,t,true)}
+    return;
+  }
+  const o=ctx.createOscillator();o.type=$("wave").value;o.frequency.setValueAtTime(mtof(n),t);o.detune.value=S.bdetune+drift.b;
+  const f1=filt("lowpass",S.cut,.5+S.res*16),f2=filt("lowpass",S.cut,.7),g=ctx.createGain();
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(acc?1:.72,t+.003);g.gain.setTargetAtTime(acc?.7:.45,t+.003,.5);
+  chain(o,f1,f2,g,bassShaper);o.start(t);
+  const v={o,f1,f2,g,n,t,rel:false};envFilter(v,t,acc);voices.push(v);
+}
+function envFilter(v,t,acc){
+  const base=S.cut, peak=Math.min(16000,base*Math.pow(2,1+S.env*5*(acc?1+S.acc:1)));
+  const dec=S.dec*(acc?.45:1);
+  for(const f of [v.f1,v.f2]){f.frequency.cancelScheduledValues(t);f.frequency.setValueAtTime(peak,t);f.frequency.setTargetAtTime(base,t,dec/3)}
+}
+function bassOff(n,t){
+  for(const v of voices) if(!v.rel&&v.n===n){
+    v.rel=true;
+    if(v.g.gain.cancelAndHoldAtTime) v.g.gain.cancelAndHoldAtTime(t); else v.g.gain.cancelScheduledValues(t);
+    v.g.gain.setTargetAtTime(0,t,.007);v.o.stop(t+.08);
+    setTimeout(()=>{voices=voices.filter(x=>x!==v)},(t-ctx.currentTime)*1000+200);
+  }
+}
+
+/* ---------------- sound: SYN A, a two-oscillator analog-style synth (two voices, for the chords) */
+let avoices=[];
+function synAOn(n,vel,t){
+  const held=avoices.find(v=>!v.rel&&v.t<t-.002&&!v.chordmate);
+  const same=avoices.filter(v=>!v.rel&&Math.abs(v.t-t)<.002);
+  if(held&&!same.length){held.o.forEach(o=>o.frequency.setTargetAtTime(mtof(n),t,.03));held.n=n;return}
+  const f1=filt("lowpass",S.acut,3),f2=filt("lowpass",S.acut*1.3,.7),g=ctx.createGain(),a=vel/127*.5;
+  const o=[0,1].map(i=>{const x=ctx.createOscillator();x.type=i?"square":"sawtooth";x.frequency.setValueAtTime(mtof(n),t);
+    x.detune.value=S.adetune+drift.a+(i?-4:4);x.connect(f1);x.start(t);return x});
+  const pk=Math.min(12000,S.acut*4);
+  for(const f of [f1,f2]){f.frequency.setValueAtTime(pk,t);f.frequency.setTargetAtTime(S.acut,t,.12)}
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(a,t+.006);g.gain.setTargetAtTime(a*.7,t+.006,.3);
+  chain(f1,f2,g,synABus);
+  avoices.push({o,g,n,t,rel:false,chordmate:same.length>0});
+}
+function synAOff(n,t){
+  for(const v of avoices) if(!v.rel&&v.n===n){
+    v.rel=true;
+    if(v.g.gain.cancelAndHoldAtTime) v.g.gain.cancelAndHoldAtTime(t); else v.g.gain.cancelScheduledValues(t);
+    v.g.gain.setTargetAtTime(0,t,.06);v.o.forEach(o=>o.stop(t+.5));
+    setTimeout(()=>{avoices=avoices.filter(x=>x!==v)},(t-ctx.currentTime)*1000+700);
+  }
+}
+/* drift: the page's synths wander like warming analog oscillators when "drift" is on */
+const drift={a:0,b:0};
+setInterval(()=>{
+  if(!$("driftOn")||!$("driftOn").checked){drift.a=drift.b=0;return}
+  for(const k of ["a","b"]){drift[k]+=(Math.random()-.5)*1.2+.08;drift[k]=Math.max(-40,Math.min(40,drift[k]))}
+  for(const v of avoices) if(!v.rel) v.o.forEach((o,i)=>o.detune.setTargetAtTime(S.adetune+drift.a+(i?-4:4),ctx.currentTime,.2));
+  for(const v of voices) if(!v.rel) v.o.detune.setTargetAtTime(S.bdetune+drift.b,ctx.currentTime,.2);
+},250);
+
+/* ---------------- the tuner's input: what the FM-1's MIDI IN opto would see. The signal's negative swings past a
+   threshold give one falling edge a cycle; the times are rounded to the firmware's 10 kHz looks */
+let tunerNode=null, tunerSrc={}, micStream=null, curTune=-1;
+const WORKLET=`class E extends AudioWorkletProcessor{constructor(){super();this.l=1;this.pk=0;this.b=[];this.lp=0}
+process(i){const x=i[0]&&i[0][0];if(x){for(let k=0;k<x.length;k++){const v=x[k],a=v<0?-v:v;this.pk=a>this.pk?a:this.pk*.99997;
+const th=-.4*this.pk;if(this.pk>.004){if(this.l&&v<th){this.l=0;this.b.push(currentFrame+k)}else if(!this.l&&v>th*.4)this.l=1}}}
+if(this.b.length&&currentFrame-this.lp>2048){this.port.postMessage(this.b);this.b=[];this.lp=currentFrame}return true}}
+registerProcessor("edges",E);`;
+async function initTuner(){
+  try{
+    try{await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET],{type:"application/javascript"})))}
+    catch(e){await ctx.audioWorklet.addModule("data:application/javascript;charset=utf-8,"+encodeURIComponent(WORKLET))}
+    tunerNode=new AudioWorkletNode(ctx,"edges",{numberOfInputs:1,numberOfOutputs:1});
+    const mute=ctx.createGain();mute.gain.value=0;tunerNode.connect(mute);mute.connect(ctx.destination);   /* (keeps it running) */
+    tunerNode.port.onmessage=e=>{
+      for(const f of e.data){
+        const tc=f/ctx.sampleRate, tq=Math.ceil(tc*1e4)/1e4-5e-5;     /* the 10 kHz look, then halfway back */
+        const ticks=Math.round((tq-t0)*FS)*24e6/FS;   /* (the same clock as the firmware's samples) */
+        X.sim_edge(((ticks%4294967296)+4294967296)%4294967296>>>0);
+      }};
+    tunerSrc.a=ctx.createGain();synABus.connect(tunerSrc.a);
+    tunerSrc.b=ctx.createGain();bassBus.connect(tunerSrc.b);
+  }catch(e){tunerNode=null;console.warn("tuner input off:",e)}
+}
+function routeTuner(focus){
+  if(!tunerNode) return;
+  const src=$("tunein").value, want=src==="mic"?"mic":src==="off"?"off":(focus?"b":"a");
+  if(want===curTune) return;
+  for(const k in tunerSrc){try{tunerSrc[k].disconnect()}catch(e){}}
+  if(want==="mic"&&tunerSrc.mic) tunerSrc.mic.connect(tunerNode);
+  else if(want==="a"||want==="b") tunerSrc[want].connect(tunerNode);
+  curTune=want;
+}
+async function useMic(){
+  if(tunerSrc.mic) return true;
+  try{micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+    tunerSrc.mic=ctx.createMediaStreamSource(micStream);return true}catch(e){return false}
+}
+
+/* ---------------- the panel */
+const knobEls=[];
+function knob(parent,label,enc,id,getText,getFrac,getLabel){
+  const el=document.createElement("div");el.className="knob"+(enc?" enc":"");
+  el.innerHTML=`<svg viewBox="0 0 64 64"><defs><radialGradient id="rg${id}" cx="45%" cy="35%" r="70%"><stop offset="0" stop-color="#6a6c71"/><stop offset="1" stop-color="#3b3d41"/></radialGradient></defs>
+    <circle cx="32" cy="32" r="28" fill="none" stroke="#2c2d30" stroke-width="2"/>
+    ${enc?"":`<path class="arc" fill="none" stroke="#d9d9d6" stroke-width="2" stroke-linecap="round"/>`}
+    <circle cx="32" cy="33.5" r="21" fill="#0008"/><circle class="cap" cx="32" cy="32" r="21" fill="url(#rg${id})" stroke="#2a2b2e" stroke-width="1"/>
+    <circle cx="32" cy="32" r="15.5" fill="none" stroke="#ffffff10" stroke-width="1"/>
+    <line class="ptr" x1="32" y1="22" x2="32" y2="12.5" stroke="#f2f2ee" stroke-width="2.6" stroke-linecap="round"/></svg>
+    <div class="val"></div><div class="nm">${label}</div>`;
+  parent.appendChild(el);
+  /* drag up / down (or sideways) to turn */
+  let acc=0,lx=null,ly=0,rot=0;
+  const step=st=>{X.sim_enc(id,st);rot+=st};
+  el.addEventListener("pointerdown",e=>{try{el.setPointerCapture(e.pointerId)}catch(_){}lx=e.clientX;ly=e.clientY;acc=0;e.preventDefault()});
+  el.addEventListener("pointermove",e=>{if(lx===null)return;
+    acc+=(e.clientX-lx)-(e.clientY-ly);lx=e.clientX;ly=e.clientY;
+    const st=Math.trunc(acc/7);if(st){acc-=st*7;step(st)}});
+  const up=()=>{lx=null};el.addEventListener("pointerup",up);el.addEventListener("pointercancel",up);
+  el.addEventListener("wheel",e=>{e.preventDefault();const st=e.deltaY<0?1:-1;X.sim_enc(id,st);rot+=st},{passive:false});
+  const arc=el.querySelector(".arc"),ptr=el.querySelector(".ptr"),val=el.querySelector(".val"),nm=el.querySelector(".nm");
+  knobEls.push(()=>{
+    val.textContent=getText(); if(getLabel) nm.textContent=getLabel();
+    const a=enc?rot*18:-135+270*getFrac();
+    ptr.setAttribute("transform",`rotate(${a} 32 32)`);
+    if(arc){const fr=getFrac(),a0=-225*Math.PI/180,a1=a0+fr*270*Math.PI/180,r=27;
+      const p=(an)=>`${32+r*Math.cos(an)} ${32+r*Math.sin(an)}`;
+      arc.setAttribute("d",fr<=0.001?"":`M ${p(a0)} A ${r} ${r} 0 ${fr>2/3?1:0} 1 ${p(a1)}`)}
+  });
+}
+/* a press: acts the moment it is touched (the page scrolls with the slider on the right) */
+function pressable(el,down,up){
+  let on=false;
+  el.addEventListener("contextmenu",e=>e.preventDefault());
+  el.addEventListener("pointerdown",e=>{e.preventDefault();try{el.setPointerCapture(e.pointerId)}catch(_){}on=true;down()});
+  const off=()=>{if(on){on=false;up()}};
+  el.addEventListener("pointerup",off);el.addEventListener("pointercancel",off);
+}
+const btnEls={};
+function buildPanel(){
+  const E=$("encs"),K=$("knobs");
+  knob(E,"SELECT · DIV",true,0,()=>(X.sim_knob(15)?DIVT:DIVN)[X.sim_knob(5)]||"",null,()=>"SELECT · "+(X.sim_knob(13)?"B":"A")+" DIV");
+  knob(E,"ALGO · STEPS",true,1,()=>X.sim_knob(6),null,()=>"ALGO · "+(X.sim_knob(13)?"B":"A")+" STEPS");
+  knob(E,"PRESETS · BPM",true,6,()=>X.sim_knob(4));
+  ["K1 D.ENERGY","K2 D.PROB","K3 ENERGY","K4 PROB"].forEach((l,i)=>knob(K,l,false,2+i,()=>X.sim_knob(i),()=>X.sim_knob(i)/100,
+    i>=2?()=>(i===2?"K3 SYN ENERGY":"K4 SYN PROB"):null));
+  const BT=$("btns");
+  for(const [id,l,h] of BUTTONS){
+    const b=document.createElement("div");b.className="b";b.innerHTML=`<span class="led"></span><div class="l">${l}</div><div class="h">${h}</div>`;
+    pressable(b,()=>{b.classList.add("dn");X.sim_button(id,1)},()=>{b.classList.remove("dn");X.sim_button(id,0)},true);
+    BT.appendChild(b);btnEls[id]=b;
+  }
+  buildKeys();buildSound();
+}
+const keyEls=[];
+function buildKeys(){
+  const kb=$("kbd");kb.innerHTML="";const W=100/16;let wi=0;
+  for(let i=0;i<27;i++){
+    const isW=WHITE.includes(i),el=document.createElement("div");
+    if(isW){const n=WHITE.indexOf(i);el.className="w";el.style.left=(wi*W)+"%";el.style.width=`calc(${W}% - 2px)`;
+      el.innerHTML=`<span class="t">${DRUMS[n%8]}</span><span class="g">${n<8?"NEW":"MUTE"}</span>`;wi++}
+    else{const n=BLACK.indexOf(i);el.className="k";el.style.left=`calc(${wi*W}% - ${W*0.32}%)`;el.style.width=(W*0.64)+"%";
+      el.innerHTML=`<span class="t">${BLK[n]}</span>`}
+    pressable(el,()=>{el.classList.add("dn");X.sim_key(i)},()=>el.classList.remove("dn"),false);
+    kb.appendChild(el);keyEls[i]=el;
+  }
+  $("zones").innerHTML=`<span style="width:50%">NEW DRUM</span><span style="width:50%">MUTE DRUM</span>`;
+}
+function buildSound(){
+  const defs=[["master","Volume",0,1,.01],["drums","Drums",0,1.2,.01],["syna","SYN A level",0,1.2,.01],["acut","SYN A cutoff",150,5000,1],
+    ["adetune","SYN A out of tune (cents)",-60,60,1],["bass","SYN B (303) level",0,1.2,.01],["bdetune","SYN B out of tune (cents)",-60,60,1],
+    ["kick","Kick tune Hz",38,62,1],["kdec","Kick decay",.2,1.2,.01],
+    ["cut","303 cutoff",80,1500,1],["res","303 resonance",0,1,.01],["env","303 env mod",0,1,.01],["dec","303 decay",.08,1.2,.01],["acc","303 accent",0,1,.01],["drive","303 drive",0,1,.01]];
+  const box=$("snd");
+  for(const [k,l,a,b,s] of defs){const w=document.createElement("label");w.innerHTML=`${l}<input type="range" min="${a}" max="${b}" step="${s}" value="${S[k]}">`;
+    const r=w.querySelector("input");r.addEventListener("input",()=>{S[k]=+r.value;if(!ctx)return;
+      if(k==="master")master.gain.value=S[k];if(k==="drums")drumBus.gain.value=S[k];if(k==="bass")bassBus.gain.value=S[k];if(k==="syna")synABus.gain.value=S[k];if(k==="drive")setDrive()});box.appendChild(w)}
+  $("tunein").addEventListener("change",async()=>{if($("tunein").value==="mic"&&!(await useMic())){$("tunein").value="synth";alert("No microphone access.")}curTune=-1});
+  if(navigator.requestMIDIAccess){$("midiwrap").hidden=false;$("mutewrap").hidden=false;
+    $("midiout").addEventListener("focus",askMidi,{once:true});$("midiout").addEventListener("pointerdown",askMidi,{once:true});
+    $("midiout").addEventListener("change",()=>{const id=$("midiout").value;midiOut=id&&midiAcc?midiAcc.outputs.get(id):null})}
+}
+let midiAcc=null;
+async function askMidi(){if(midiAcc)return;try{midiAcc=await navigator.requestMIDIAccess();const s=$("midiout");
+  for(const o of midiAcc.outputs.values()){const op=document.createElement("option");op.value=o.id;op.textContent=o.name;s.appendChild(op)}}catch(e){}}
+
+/* ---------------- the screen and the LEDs */
+let img;
+function frame(ms){
+  X.sim_ui(ms|0);
+  const c=$("lcd").getContext("2d");img=img||c.createImageData(240,240);
+  const fb=new Uint16Array(mem.buffer,X.sim_fb(),240*240),d=img.data;
+  for(let i=0,j=0;i<57600;i++,j+=4){const v=fb[i];d[j]=(v>>11&31)*255/31;d[j+1]=(v>>5&63)*255/63;d[j+2]=(v&31)*255/31;d[j+3]=255}
+  c.putImageData(img,0,0);
+  const lo=X.sim_leds_lo()>>>0,hi=X.sim_leds_hi()>>>0,led=id=>id<32?(lo>>>id)&1:(hi>>>(id-32))&1;
+  for(const id in btnEls) btnEls[id].classList.toggle("on",!!led(+id));
+  for(let i=0;i<27;i++) keyEls[i].classList.toggle("lit",!!led(14+i));
+  for(const f of knobEls) f();
+  requestAnimationFrame(frame);
+}
+
+/* ---------------- start */
+$("start").addEventListener("pointerdown",async e=>{
+  e.preventDefault();if(started)return;
+  initAudio();await ctx.resume();
+  /* iOS: a silent buffer unlocks output */
+  const s=ctx.createBufferSource();s.buffer=ctx.createBuffer(1,1,ctx.sampleRate);s.connect(ctx.destination);s.start();
+  t0=ctx.currentTime+.05-X.sim_samples()/FS;started=true;$("start").remove();
+});
+document.addEventListener("keydown",e=>{if(e.code==="Space"&&started&&e.target===document.body){e.preventDefault();if(!e.repeat)X.sim_button(12,1)}});
+document.addEventListener("keyup",e=>{if(e.code==="Space"&&started&&e.target===document.body){e.preventDefault();X.sim_button(12,0)}});
+/* the scroll slider: drag the thumb, or touch the track to jump there */
+(function(){
+  const sc=$("scroller"),th=sc.querySelector(".th");
+  const geo=()=>{const H=innerHeight,D=document.documentElement.scrollHeight,h=Math.max(44,H*H/D);return {H,D,h}};
+  const draw=()=>{const {H,D,h}=geo();th.style.height=h+"px";th.style.top=(D>H?scrollY/(D-H)*(H-h):0)+"px"};
+  let grab=null;
+  const go=y=>{const {H,D,h}=geo();scrollTo(0,Math.max(0,Math.min(1,(y-grab)/(H-h)))*(D-H))};
+  sc.addEventListener("pointerdown",e=>{e.preventDefault();try{sc.setPointerCapture(e.pointerId)}catch(_){}
+    const r=th.getBoundingClientRect();grab=(e.clientY>=r.top&&e.clientY<=r.bottom)?e.clientY-r.top:r.height/2;go(e.clientY)});
+  sc.addEventListener("pointermove",e=>{if(grab!==null)go(e.clientY)});
+  const end=()=>{grab=null};sc.addEventListener("pointerup",end);sc.addEventListener("pointercancel",end);
+  addEventListener("scroll",draw,{passive:true});addEventListener("resize",draw);setInterval(draw,500);draw();
+})();
+boot();
+</script>
+</body>
+</html>

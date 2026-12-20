@@ -1,0 +1,45 @@
+# Builds TAKT (firmware + web installer) on GitHub's Linux machines, which can download JieLi's toolchain.
+# The result goes to the branch takt-out: takt-<version>-UNTESTED.fwsc and TAKT-<version>-installer.html.
+name: Build TAKT
+on:
+  push:
+    branches: [takt-build]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Python packages
+        run: pip install Pillow fonttools brotli
+      - name: JieLi toolchain
+        run: tools/get_toolchain.sh "$HOME/.jieli"
+      - name: Build the firmware
+        run: |
+          V=$(cat ci/TAKT_VERSION)
+          JIELI_TOOLCHAIN="$HOME/.jieli/toolchain" AC79_SDK="$PWD/ci/sdk" FM1_LOADER="$PWD/ci/ota.bin" \
+            python3 tools/build_takt.py "$V" | tee build/build.log
+          "$HOME/.jieli/toolchain/common/bin/objdump" -t build/takt.elf | grep -E " (ui_rescue|bootguard)$" | tee -a build/build.log
+          "$HOME/.jieli/toolchain/common/bin/objdump" -h build/takt.elf | tee -a build/build.log
+      - name: Build the web installer
+        run: |
+          V=$(cat ci/TAKT_VERSION)
+          python3 tools/make_takt_installer.py "$V" "build/takt-$V-UNTESTED.fwsc" "build/TAKT-$V-installer.html"
+      - name: Publish to the takt-out branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          V=$(cat ci/TAKT_VERSION)
+          O="$RUNNER_TEMP/out"; mkdir -p "$O"
+          cp "build/takt-$V-UNTESTED.fwsc" "build/TAKT-$V-installer.html" build/build.log "$O/"
+          sha256sum "$O"/*.fwsc > "$O/SHA256.txt"
+          cd "$O"
+          git init -q -b takt-out
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -q -m "TAKT $V build of ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" takt-out
