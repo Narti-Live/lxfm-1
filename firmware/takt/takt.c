@@ -35,6 +35,13 @@
 struct { uint32_t magic, failed, pending; } bootguard __attribute__((section(".noinit")));
 
 #include "libc.c"
+/* signed 64-bit division (the tuner's line fit, tk_tune.c): the toolchain's runtime has only the unsigned one */
+__attribute__((used)) int64_t __divdi3(int64_t a, int64_t b)
+{
+    uint64_t ua = a < 0 ? (uint64_t)0 - (uint64_t)a : (uint64_t)a, ub = b < 0 ? (uint64_t)0 - (uint64_t)b : (uint64_t)b;
+    uint64_t q = ua / ub;
+    return ((a < 0) != (b < 0)) ? (int64_t)((uint64_t)0 - q) : (int64_t)q;
+}
 #include "lcd.c"
 #include "gfx.c"
 #include "enc.c"
