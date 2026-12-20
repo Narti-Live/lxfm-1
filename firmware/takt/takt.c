@@ -35,12 +35,49 @@
 struct { uint32_t magic, failed, pending; } bootguard __attribute__((section(".noinit")));
 
 #include "libc.c"
-/* signed 64-bit division (the tuner's line fit, tk_tune.c): the toolchain's runtime has only the unsigned one */
+/* 64-bit division (the tuner's period and its line fit, tk_tune.c): the toolchain's runtime has none. Shift and
+ * subtract in 32-bit halves, so nothing here needs a runtime helper either (a division by 0 gives all ones) */
+static uint64_t tk_udivmod64(uint64_t n, uint64_t d, uint64_t *rem)
+{
+    uint32_t nh = (uint32_t)(n >> 32), nl = (uint32_t)n, dh = (uint32_t)(d >> 32), dl = (uint32_t)d;
+    uint32_t rh = 0, rl = 0, qh = 0, ql = 0;
+    int i;
+    for (i = 0; i < 64; i++) {
+        rh = (rh << 1) | (rl >> 31);
+        rl = (rl << 1) | (nh >> 31);
+        nh = (nh << 1) | (nl >> 31);
+        nl <<= 1;
+        qh = (qh << 1) | (ql >> 31);
+        ql <<= 1;
+        if (rh > dh || (rh == dh && rl >= dl)) {
+            uint32_t borrow = rl < dl;
+            rl -= dl;
+            rh -= dh + borrow;
+            ql |= 1u;
+        }
+    }
+    if (rem)
+        *rem = ((uint64_t)rh << 32) | rl;
+    return ((uint64_t)qh << 32) | ql;
+}
+__attribute__((used)) uint64_t __udivdi3(uint64_t a, uint64_t b) { return tk_udivmod64(a, b, 0); }
+__attribute__((used)) uint64_t __umoddi3(uint64_t a, uint64_t b)
+{
+    uint64_t r;
+    tk_udivmod64(a, b, &r);
+    return r;
+}
 __attribute__((used)) int64_t __divdi3(int64_t a, int64_t b)
 {
     uint64_t ua = a < 0 ? (uint64_t)0 - (uint64_t)a : (uint64_t)a, ub = b < 0 ? (uint64_t)0 - (uint64_t)b : (uint64_t)b;
-    uint64_t q = ua / ub;
+    uint64_t q = tk_udivmod64(ua, ub, 0);
     return ((a < 0) != (b < 0)) ? (int64_t)((uint64_t)0 - q) : (int64_t)q;
+}
+__attribute__((used)) int64_t __moddi3(int64_t a, int64_t b)   /* (the sign of a, as C's %) */
+{
+    uint64_t ua = a < 0 ? (uint64_t)0 - (uint64_t)a : (uint64_t)a, ub = b < 0 ? (uint64_t)0 - (uint64_t)b : (uint64_t)b, r;
+    tk_udivmod64(ua, ub, &r);
+    return a < 0 ? (int64_t)((uint64_t)0 - r) : (int64_t)r;
 }
 #include "lcd.c"
 #include "gfx.c"
