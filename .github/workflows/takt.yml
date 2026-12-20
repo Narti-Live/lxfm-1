@@ -16,7 +16,14 @@ jobs:
       - name: Python packages
         run: pip install Pillow fonttools brotli
       - name: JieLi toolchain
-        run: tools/get_toolchain.sh "$HOME/.jieli"
+        timeout-minutes: 12
+        run: |
+          for i in 1 2 3 4; do
+            curl -fL --connect-timeout 20 --max-time 150 -o "$RUNNER_TEMP/tc.tar.xz" https://pkgman.jieliapp.com/s/linux-toolchain && break
+            echo "download attempt $i failed"; sleep 5
+          done
+          mkdir -p "$HOME/.jieli" && tar -xJf "$RUNNER_TEMP/tc.tar.xz" -C "$HOME/.jieli"
+          ln -sfn "$(basename "$(ls -d "$HOME"/.jieli/jieli-linux-toolchains-* | sort | tail -1)")" "$HOME/.jieli/toolchain"
       - name: Build the firmware
         run: |
           V=$(cat ci/TAKT_VERSION)
