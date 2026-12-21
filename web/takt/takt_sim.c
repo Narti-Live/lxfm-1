@@ -198,10 +198,12 @@ EXPORT uint32_t sim_knob(uint32_t i)
     case 4: return sq.k.bpm; case 5: return F->div; case 6: return TK_MLENS[F->len % TK_NMLEN]; case 7: return sq.k.swing;
     case 8: return sq.k.dch; case 9: return sq.k.l[0].ch; case 10: return sq.pat.style; case 11: return TK_DLENS[sq.k.dlen];
     case 12: return sq.k.l[1].ch; case 13: return ui.focus; case 14: return ui.page; case 15: return sq.k.trip;
+    case 16: return ui_nts_ch();
     default: return 0;
     }
 }
 EXPORT void sim_edge(uint32_t ticks) { tt_edge(ticks); }
+EXPORT void sim_nts(uint32_t ch) { ui_nts_set(ch <= 16u ? ch : 0u, ui_nts_oct()); }   /* the page: NTS-1 CHORDS on / off */
 EXPORT void sim_now(uint32_t s)                    /* the sample being heard now */
 {
     sim_now_s = s;

@@ -108,12 +108,13 @@ select{background:#1b1c1e;color:var(--print);border:1px solid #3a3b3f;border-rad
 </div>
 
 <section class="panel">
-  <h2>BROWSER SOUND (NOT PART OF THE FIRMWARE): DRM1-STYLE DRUMS · SYN A ANALOG-STYLE · SYN B 303-STYLE</h2>
+  <h2>BROWSER SOUND (NOT PART OF THE FIRMWARE): DRM1-STYLE DRUMS · SYN A NYX-STYLE · SYN B T-8 / 303-STYLE · NTS-1 CHORDS</h2>
   <div class="sliders" id="snd"></div>
   <div class="opts">
     <label>303 wave <select id="wave"><option value="sawtooth">saw</option><option value="square">square</option></select></label>
     <label>Tuner listens to <select id="tunein"><option value="synth">the page's synth in focus</option><option value="mic">microphone (a real synth)</option><option value="off">nothing</option></select></label>
     <label><input type="checkbox" id="driftOn"> the page's synths drift</label>
+    <label><input type="checkbox" id="ntsOn" checked> NTS-1 chords on channel 3 (GLO → NTS-1 CHORDS)</label>
     <label id="midiwrap" hidden>MIDI out <select id="midiout"><option value="">none</option></select></label>
     <label id="mutewrap" hidden><input type="checkbox" id="mutebrowser"> silence browser sound while MIDI out is on</label>
   </div>
@@ -206,7 +207,7 @@ function pump(){
   if(!started) return;
   const now=ctx.currentTime;
   if(X.sim_samples()/FS+t0 < now-0.5) t0=now-X.sim_samples()/FS+0.05;   /* a background tab fell behind */
-  const dch=X.sim_knob(8)-1, ach=X.sim_knob(9)-1, bch=X.sim_knob(12)-1;
+  const dch=X.sim_knob(8)-1, ach=X.sim_knob(9)-1, bch=X.sim_knob(12)-1; nch=X.sim_knob(16)-1;
   X.sim_now(Math.max(0,Math.floor((ctx.currentTime-t0)*FS))>>>0);
   routeTuner(X.sim_knob(13));
   while(X.sim_samples()/FS+t0 < now+LOOK){
@@ -230,10 +231,43 @@ function midiEvent(t,p,dch,ach,bch){
   if(ch===dch&&on) drum(d1,d2/127,t);
   else if(ch===bch){ if(on) bassOn(d1,d2,t); else if(off) bassOff(d1,t); }
   else if(ch===ach){ if(on) synAOn(d1,d2,t); else if(off) synAOff(d1,t); }
+  else if(ch===nch){ if(on) ntsOn(d1,d2,t); else if(off) ntsOff(d1,t); }
+}
+/* ---------------- sound: the NTS-1 with CHORDWAVE, a dark wavetable pad (each chord note a voice), through a
+   dotted-8th dub delay */
+let nch=-1, ntsBus, ntsVoices=[], ntsWave;
+function initNts(){
+  const re=new Float32Array(16),im=new Float32Array(16);
+  for(let h=1;h<16;h++) im[h]=(h%2?1:.55)/Math.pow(h,1.25)*(h>6?.6:1);
+  ntsWave=ctx.createPeriodicWave(re,im);
+  ntsBus=ctx.createGain(); ntsBus.gain.value=S.nts;
+  const dl=ctx.createDelay(2), fb=ctx.createGain(), wet=ctx.createGain(), lp=filt("lowpass",2200,.5), hp=filt("highpass",300,.5);
+  fb.gain.value=.42; wet.gain.value=.35;
+  ntsBus.connect(master); ntsBus.connect(dl); dl.connect(lp); lp.connect(hp); hp.connect(fb); fb.connect(dl); hp.connect(wet); wet.connect(master);
+  window._ntsDelay=dl;
+}
+function ntsOn(n,vel,t){
+  if(!ntsBus) return;
+  if(window._ntsDelay) window._ntsDelay.delayTime.setValueAtTime(Math.min(1.9,60/Math.max(60,X.sim_knob(4))*.75),t);
+  const f=filt("lowpass",S.ntscut,1.2),g=ctx.createGain(),a=vel/127*.16;
+  const o=[-6,6].map(d=>{const x=ctx.createOscillator();x.setPeriodicWave(ntsWave);x.frequency.setValueAtTime(mtof(n),t);x.detune.value=d;x.connect(f);x.start(t);return x});
+  f.frequency.setValueAtTime(S.ntscut*2.2,t);f.frequency.setTargetAtTime(S.ntscut,t,.08);
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(a,t+.008);g.gain.setTargetAtTime(a*.55,t+.01,.25);
+  chain(f,g,ntsBus);
+  ntsVoices.push({o,g,n,rel:false});
+  if(ntsVoices.length>12){const v=ntsVoices.shift();try{v.o.forEach(x=>x.stop())}catch(e){}}
+}
+function ntsOff(n,t){
+  for(const v of ntsVoices) if(!v.rel&&v.n===n){
+    v.rel=true;
+    if(v.g.gain.cancelAndHoldAtTime) v.g.gain.cancelAndHoldAtTime(t); else v.g.gain.cancelScheduledValues(t);
+    v.g.gain.setTargetAtTime(0,t,.09);v.o.forEach(o=>o.stop(t+.7));
+    setTimeout(()=>{ntsVoices=ntsVoices.filter(x=>x!==v)},(t-ctx.currentTime)*1000+900);
+  }
 }
 
 /* ---------------- sound: DRM1-style kit */
-const S={master:.7,drums:.85,bass:.36,syna:.49,kick:47,kdec:.55,cut:260,res:.72,env:.6,dec:.35,acc:.7,drive:.35,acut:900,adetune:0,bdetune:0};
+const S={nts:.8,ntscut:1600,master:.7,drums:.85,bass:.36,syna:.49,kick:47,kdec:.55,cut:260,res:.72,env:.6,dec:.35,acc:.7,drive:.35,acut:900,adetune:0,bdetune:0};
 let noiseBuf, drumBus, bassBus, bassShaper, master, synABus, chokes={};
 function initAudio(){
   ctx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:"interactive"});
@@ -246,6 +280,7 @@ function initAudio(){
   bassShaper.connect(bassBus); bassBus.connect(master);
   synABus=ctx.createGain(); synABus.gain.value=S.syna; synABus.connect(master);
   initTuner();
+  initNts();
   noiseBuf=ctx.createBuffer(1,FS,ctx.sampleRate); const d=noiseBuf.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
 }
 function setDrive(){const k=1+S.drive*14,n=1024,c=new Float32Array(n);for(let i=0;i<n;i++){const x=i/(n-1)*2-1;c[i]=Math.tanh(k*x)/Math.tanh(k)}bassShaper.curve=c}
@@ -480,14 +515,15 @@ function buildKeys(){
   $("zones").innerHTML=`<span style="width:50%">NEW DRUM</span><span style="width:50%">MUTE DRUM</span>`;
 }
 function buildSound(){
-  const defs=[["master","Volume",0,1,.01],["drums","Drums",0,1.2,.01],["syna","SYN A level",0,1.2,.01],["acut","SYN A cutoff",150,5000,1],
+  const defs=[["master","Volume",0,1,.01],["drums","Drums",0,1.2,.01],["syna","SYN A level",0,1.2,.01],["acut","SYN A cutoff",150,5000,1],["nts","NTS-1 chords level",0,1.5,.01],["ntscut","NTS-1 cutoff (SHAPE)",300,6000,1],
     ["adetune","SYN A out of tune (cents)",-60,60,1],["bass","SYN B (303) level",0,1.2,.01],["bdetune","SYN B out of tune (cents)",-60,60,1],
     ["kick","Kick tune Hz",38,62,1],["kdec","Kick decay",.2,1.2,.01],
     ["cut","303 cutoff",80,1500,1],["res","303 resonance",0,1,.01],["env","303 env mod",0,1,.01],["dec","303 decay",.08,1.2,.01],["acc","303 accent",0,1,.01],["drive","303 drive",0,1,.01]];
   const box=$("snd");
   for(const [k,l,a,b,s] of defs){const w=document.createElement("label");w.innerHTML=`${l}<input type="range" min="${a}" max="${b}" step="${s}" value="${S[k]}">`;
     const r=w.querySelector("input");r.addEventListener("input",()=>{S[k]=+r.value;if(!ctx)return;
-      if(k==="master")master.gain.value=S[k];if(k==="drums")drumBus.gain.value=S[k];if(k==="bass")bassBus.gain.value=S[k];if(k==="syna")synABus.gain.value=S[k];if(k==="drive")setDrive()});box.appendChild(w)}
+      if(k==="master")master.gain.value=S[k];if(k==="drums")drumBus.gain.value=S[k];if(k==="bass")bassBus.gain.value=S[k];if(k==="syna")synABus.gain.value=S[k];if(k==="nts")ntsBus.gain.value=S[k];if(k==="drive")setDrive()});box.appendChild(w)}
+  $("ntsOn").addEventListener("change",()=>{if(X)X.sim_nts($("ntsOn").checked?3:0)});
   $("tunein").addEventListener("change",async()=>{if($("tunein").value==="mic"&&!(await useMic())){$("tunein").value="synth";alert("No microphone access.")}curTune=-1});
   if(navigator.requestMIDIAccess){$("midiwrap").hidden=false;$("mutewrap").hidden=false;
     $("midiout").addEventListener("focus",askMidi,{once:true});$("midiout").addEventListener("pointerdown",askMidi,{once:true});
@@ -518,6 +554,7 @@ $("start").addEventListener("pointerdown",async e=>{
   initAudio();await ctx.resume();
   /* iOS: a silent buffer unlocks output */
   const s=ctx.createBufferSource();s.buffer=ctx.createBuffer(1,1,ctx.sampleRate);s.connect(ctx.destination);s.start();
+  X.sim_nts($("ntsOn").checked?3:0);
   t0=ctx.currentTime+.05-X.sim_samples()/FS;started=true;$("start").remove();
 });
 document.addEventListener("keydown",e=>{if(e.code==="Space"&&started&&e.target===document.body){e.preventDefault();if(!e.repeat)X.sim_button(12,1)}});
