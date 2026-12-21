@@ -121,14 +121,14 @@ static void gr_voice(tk_pat_t *p, uint32_t v, tk_dtrk_t *t)
                     break;
                 if (m == 4u && at == 4u && !(b & 1u))
                     continue;                       /* cut 4: the 2 only in the answer bars */
-                tk_hit(t, b * 16u + at, at == 4u || at == 12u ? HV(104u, 10u) : HV(74u, 16u),
+                tk_hit(t, b * 16u + at, at == 4u || at == 12u ? HV(82u, 12u) : HV(62u, 16u),   /* under the kick */
                        at == 4u || at == 12u ? GR_CORE(45u) : GR_BLD(60u), at == 4u || at == 12u ? 255u : 225u, 0);
             }
         if (tk_chance(60)) {
             uint32_t eighth = tk_chance(50), bar = tk_chance(50) ? 1u : 3u;
             for (s = 8u; s < 16u; s += eighth ? 2u : 1u)
                 if (s != 12u)
-                    tk_hit(t, bar * 16u + s, HV(60u + (s - 8u) * 5u, 10u), GR_PEAK(50u), 225u, 0);
+                    tk_hit(t, bar * 16u + s, HV(46u, 26u), GR_PEAK(50u), 200u, 0);   /* scattered, no crescendo */
         }
         break;
     }

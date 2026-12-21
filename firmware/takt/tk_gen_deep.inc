@@ -110,8 +110,8 @@ static void dp_voice(tk_pat_t *p, uint32_t v, tk_dtrk_t *t)
         uint32_t e = tk_rr(4u), late = f == DF_LEFT && tk_chance(60);
         for (b = 0; b < 4u; b++) {
             if (f != DF_MICRO || (b & 1u) || tk_chance(60)) {
-                tk_hit(t, b * 16u + 4u + late, HV(96u, 10u), DP_CORE(40u), 255u, 0);
-                tk_hit(t, b * 16u + 12u + late, HV(100u, 10u), DP_CORE(40u), 255u, 0);
+                tk_hit(t, b * 16u + 4u + late, HV(78u, 12u), DP_CORE(40u), 255u, 0);   /* soft, behind the kick */
+                tk_hit(t, b * 16u + 12u + late, HV(82u, 12u), DP_CORE(40u), 255u, 0);
             } else
                 tk_hit(t, b * 16u + 12u, HV(88u, 10u), DP_CORE(40u), 255u, 0);   /* microhouse: one clap in a bar */
             if (tk_chance(65))

@@ -83,7 +83,9 @@ static void tk_vary(tk_pat_t *p, uint32_t seed, uint32_t n)
                 t->s[s].vel = 0;
             else if (!t->s[s].vel)
                 tk_hit(t, s, 50u + tk_rr(40u), 150u + tk_rr(100u), 180u, 0);
-        } else if (r < 5u && p->style != ST_TRIP) {  /* (TRIP's lines stay on their chords) */
+        } else if (r < 5u && p->style != ST_TRIP && !tk_hypnotic_style(p->style)) {
+            /* (TRIP's lines stay on their chords; techno automates timbre, never notes: its loop keeps its notes for
+             * minutes, only accents and slides move, below) */
             uint32_t s = 1u + tk_rr(TK_MMAX - 1u);
             tk_mstep_t *m = &p->m[tk_rr(TK_NL)][s];
             if (m->on && m->deg > 0u && tk_chance(50))

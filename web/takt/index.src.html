@@ -86,7 +86,7 @@ select{background:#1b1c1e;color:var(--print);border:1px solid #3a3b3f;border-rad
 <div id="scroller" aria-label="scroll the page"><div class="th"></div></div>
 <main>
 <header>
-  <h1>TAKT <span style="font-size:15px;letter-spacing:.2em;color:var(--print2)">0.99.7</span></h1>
+  <h1>TAKT <span style="font-size:15px;letter-spacing:.2em;color:var(--print2)">0.99.8</span></h1>
   <div class="sub">The FM-1 firmware's own sequencer and tuner, running in your browser: a Vermona DRM1-style kit, an analog-style SYN A and a 303-style SYN B.</div>
 </header>
 
@@ -130,10 +130,11 @@ select{background:#1b1c1e;color:var(--print);border:1px solid #3a3b3f;border-rad
     <div><b>3b</b> Nyx MONO/DUO switch: <b>DUO</b> plays TAKT's two-note chords (GLO SYN A NOTES 2, the default). On <b>MONO</b>, set SYN A NOTES to 1, or the Nyx plays the chord's top note instead of the melody.</div>
     <div><b>4</b> T-8 delay in time: GLO → CLOCK OUT → <b>CLOCK ONLY</b> (tempo without start / stop, so the T-8's own pattern stays still), and on the T-8: MENU → dSyn ON. ON also sends start and stop.</div>
     <div><b>5</b> Tuner: Nyx audio out → a <b>mono</b> 3.5 mm cable → FM-1 MIDI IN. Start with the Nyx's volume low and raise it until the tuner shows a note. A stereo cable won't work. Let the Nyx warm up 10 minutes. Vibrato and reverb MIX to zero. Tune <b>OSC 1 alone</b> (OSC 2 LVL at 0) with TUNE, then <b>OSC 2 alone</b> (OSC 1 LVL at 0) with DTN. An octave off counts as in tune. WRONG NOTE or UNSTEADY with both oscillators up means OSC 2 is fighting OSC 1. The MIDI IN loads the signal, so don't send the same Nyx output to the PA at the same time: use a mixer aux send, or re-patch after tuning.</div>
-    <div><b>5a</b> NYX FILTER (GLO → SYNTH MOVES): one patch cable on the Nyx, <b>MOD → CUT</b>. TAKT sends the mod wheel (CC 1) and the Nyx's MOD jack opens the filter over where its CUTOFF knob sits: with SYN A's energy, closing for breakdowns, opening through build-ups, wide on drops. FILTER RANGE sets how far.</div>
+    <div><b>5a</b> NYX FILTER (GLO → SYNTH MOVES): one patch cable on the Nyx, <b>MOD → CUT</b>. TAKT sends the mod wheel (CC 1) and the Nyx's MOD jack opens the filter over where its CUTOFF knob sits: with SYN A's energy, breathing over 16 bars (in a CLASSIC breakdown: closed, opening through the build-up, wide on the drop). FILTER RANGE sets how far.</div>
+    <div><b>5d</b> GIG BREAKDOWN STYLE (GLO → GIG): <b>STRIPS</b> (default) takes one part out for BREAKDOWN BARS (2, 4 or 8): the hats, next time the bass, then the kick (4 bars at most), at the same energy, back on the one. No riser, no build-up. <b>CLASSIC</b>: the kick out for 8, 16 or 32 bars, a build-up, a drop.</div>
     <div><b>5b</b> ACID MOVES (in a GIG): the T-8 takes no controller messages, so TAKT shapes its accents and slides through the night, and the screen tells you when to ride its CUTOFF. Set the T-8's bass accent (b ACC in its menu) high.</div>
     <div><b>4a</b> T-8 SIDECHAIN (GLO → SYNTHS, OFF until set): the T-8's bass ducks on the DRM1's kick. On the T-8: MENU → rhyCh → 11 (its rhythm channel), turn its BD LEVEL to 0, set SC (side chain depth) and SC trigger source = bd, and SC ducking on the bass. On the FM-1: T-8 SIDECHAIN → CH 11. Every DRM1 kick that plays (not a muted, killed or breakdown one) is sent to the T-8's silent BD at the same moment.</div>
-    <div><b>5c</b> NTS-1 CHORDS (GLO → SYNTHS, OFF until you set it): load the <b>CHORDWAVE</b> oscillator onto the Korg NTS-1 (mk1) and pick it as its OSC. Set GLO NTS-1 CHORDS to its channel (3 is free; TAKT skips channels the other synths or the drums use). Then every chord step SYN A plays also goes to the NTS-1 as a full chord, up to four notes, always in the key and scale. TAKT sets the chord type with the NTS-1's ALT knob (CC 55); you play the SHAPE knob to sweep the wavetable. The NTS-1 has no MIDI THRU and the Nyx has none either, so feed it from a <b>MIDI thru box</b> (FM-1 → thru box → DRM1, T-8, Nyx, NTS-1). Check it with GLO → SYNTH LEARN → NTS-1: a minor 7th chord each beat.</div>
+    <div><b>5c</b> NTS-1 CHORDS (GLO → SYNTHS, OFF until you set it): load the <b>CHORDWAVE</b> oscillator onto the Korg NTS-1 (mk1) and pick it as its OSC. Set GLO NTS-1 CHORDS to its channel (3 is free; TAKT skips channels the other synths or the drums use). Then every chord step SYN A plays also goes to the NTS-1 as a full chord, up to four notes, dark colours only (no major chords): in the key and scale for HYPNO, PEAK, MINIMAL, ELECTRO, BREAKS and TRIP; DUB, DEEP, HOUSE and GROOVE move one fixed shape in parallel (dub chord, minor 9th, minor 7th), the dub-stab way. TAKT sets the chord type with the NTS-1's ALT knob (CC 55); you play the SHAPE knob to sweep the wavetable. The NTS-1 has no MIDI THRU and the Nyx has none either, so feed it from a <b>MIDI thru box</b> (FM-1 → thru box → DRM1, T-8, Nyx, NTS-1). Check it with GLO → SYNTH LEARN → NTS-1: a minor 7th chord each beat.</div>
     <div><b>6</b> No notes, or wrong ones: GLO → CABLE TEST ON. Try JACK POLARITY B first, then JACK EDGE and JACK LEVEL, until every beat lands.</div>
   </div>
 </section>
@@ -149,14 +150,14 @@ select{background:#1b1c1e;color:var(--print);border:1px solid #3a3b3f;border-rad
     <div><b>White keys 1–8</b> new pattern for one drum</div>
     <div><b>White keys 9–16</b> mute that drum</div>
     <div><b>Black keys 1–10</b> style, from the most chill to the hardest: trip hop, dub, deep, minimal, house, electro, breaks, hypno, peak, groove (or GLO → STYLE)</div>
-    <div><b>Black key 11</b> HIGH ENERGY on / off (LED lit, HI on the screen): every pattern hit plays, closed hats on every 16th, the T-8 bass rolls on 16ths (octave on the off-beats, a breath before some ones), the Nyx fills its gaps on 8ths. Breakdowns, BASS KILL, mutes and triplets keep their silence.</div>
+    <div><b>Black key 11</b> HIGH ENERGY on / off (LED lit, HI on the screen): every pattern hit plays, closed hats on every 16th, the T-8 bass rolls on 16ths on one note (accented off-beats; in techno it rolls between the kicks, a breath before some ones), the Nyx fills its gaps on 8ths. Breakdowns, BASS KILL, mutes and triplets keep their silence.</div>
     <div><b>EDIT</b> vary &nbsp; <b>HOME</b> undo</div>
     <div><b>K1</b> drum energy (kick thins out only below 12 o'clock)</div>
     <div><b>K2</b> drum probability (kick and hats keep their pattern)</div>
     <div><b>K3 / K4</b> energy / probability of both synths together</div>
     <div><b>SELECT</b> its division &nbsp; <b>ALGORITHM</b> its steps (2–64)</div>
     <div><b>PRESETS</b> tempo 80–160</div>
-    <div><b>FX</b> fill while held &nbsp; <b>ENV</b> gate &nbsp; <b>LFO</b> evolve</div>
+    <div><b>FX</b> drop-out fill while held (the hats, then the kick fall away; no snare roll) &nbsp; <b>ENV</b> gate &nbsp; <b>LFO</b> evolve</div>
     <div><b>SCL</b> mute the synth in focus (hold + key: root)</div>
     <div><b>GLO</b> drum steps 8 / 16 / 32 / 64, style, key (G minor by default), call &amp; response, swing (AUTO per genre), drum steps, swing, channels, octaves, jack</div>
     <div><b>SAVE</b> save the settings (kept in this browser)</div>

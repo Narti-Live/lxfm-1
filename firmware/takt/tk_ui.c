@@ -707,9 +707,9 @@ static const g_row_t G_ROW[G_N] = {
     {"PHRASE", GS_GIG, "EVERY CHANGE LANDS ON", "A PHRASE OF THIS LENGTH"},
     {"NEW DRUMS", GS_GIG, "A NEW DRUM PATTERN", "EVERY SO MANY MINUTES"},
     {"NEW SYNTH LINE", GS_GIG, "A NEW LINE, SYN A AND", "SYN B IN TURN"},
-    {"BREAKDOWN", GS_GIG, "KICK OUT + DRUMS DOWN", "EVERY SO MANY MINUTES"},
+    {"BREAKDOWN", GS_GIG, "A PART TAKEN OUT", "EVERY SO MANY MINUTES"},
     {"BREAKDOWN BARS", GS_GIG, "HOW LONG A BREAKDOWN", "LASTS"},
-    {"BUILD-UP", GS_GIG, "ENERGY CLIMBS AT THE END", "OF A BREAKDOWN, FILL, DROP"},
+    {"BREAKDOWN STYLE", GS_GIG, "STRIPS: HATS, BASS OR KICK", "OUT. CLASSIC: BUILD + DROP"},
     {"FILLS", GS_GIG, "A FILL IN THE BAR", "BEFORE EVERY CHANGE"},
     {"NEW ON DROP", GS_GIG, "NEW DRUMS WHEN THE KICK", "COMES BACK"},
     {"VARIATIONS", GS_GIG, "A LIGHT VARIATION", "EVERY 8 BARS (EVOLVE)"},
@@ -815,8 +815,8 @@ static void ui_glo_value(uint32_t row, char *b)
     case G_GDRUM: ui_every(b, g->drums); break;
     case G_GSYN: ui_every(b, g->synth); break;
     case G_GBRK: ui_every(b, g->brk); break;
-    case G_GBLEN: fmt_int(b, 8 << g->blen); break;
-    case G_GBUILD: ui_onoff(b, g->build); break;
+    case G_GBLEN: fmt_int(b, (int32_t)gig_brk_len(g, 0)); break;
+    case G_GBUILD: str_cpy(b, g->strips ? "STRIPS" : "CLASSIC", 8); break;
     case G_GFILL: ui_onoff(b, g->fills); break;
     case G_GDROP: ui_onoff(b, g->dropnew); break;
     case G_GEVO: ui_onoff(b, g->evolve); break;
@@ -953,7 +953,7 @@ static void ui_glo_change(uint32_t row, int32_t d)
     case G_GSYN: g->synth = ui_step8(g->synth, d, 0, 16); break;
     case G_GBRK: g->brk = ui_step8(g->brk, d * 2, 0, 40); break;
     case G_GBLEN: g->blen = ui_step8(g->blen, d, 0, 2); break;
-    case G_GBUILD: g->build = ui_step8(g->build, d, 0, 1); break;
+    case G_GBUILD: g->strips = (uint8_t)!ui_step8(!g->strips, d, 0, 1); break;
     case G_GFILL: g->fills = ui_step8(g->fills, d, 0, 1); break;
     case G_GDROP: g->dropnew = ui_step8(g->dropnew, d, 0, 1); break;
     case G_GEVO: g->evolve = ui_step8(g->evolve, d, 0, 1); break;
@@ -1112,7 +1112,7 @@ static void gig_new_synth(void)
 static uint8_t gig_decide(uint32_t s, uint32_t ts)
 {
     const tk_gig_t *g = &ui.gig;
-    uint32_t len = gig_len_ms(g), bm = gig_bar_ms(sq.k.bpm), blen = 8u << g->blen;
+    uint32_t len = gig_len_ms(g), bm = gig_bar_ms(sq.k.bpm), blen = gig_brk_len(g, 0);
     if (g->ending && ts >= len)
         return GP_END;
     if (g->brk && ts >= 5u * 60000u && ts >= gr.brk_ms + g->brk * 60000u &&
@@ -1129,13 +1129,15 @@ static void gig_poll(void)
 {
     tk_gig_t *g = &ui.gig;
     uint32_t P, cur, n, now, t, bm, e, len, pk, lock;
-    uint32_t d, a, b, bpm, jump = 0, kick_off = 0;
+    uint32_t d, a, b, bpm, jump = 0, kick_off = 0, strip = 0;
     if (!sq.playing && sq.req_start)
         return;                                     /* (PLAY pressed, the sequencer starts on its next block) */
     if (!g->on || !sq.playing || !gr.live) {
         if (gr.live && (!g->on || !sq.playing)) {   /* the set ended (STOP, or GIG MODE off) */
             gr.live = 0;
             sq.gig_kick_off = 0;
+            sq.gig_strip = 0;
+            gr.strip = 0;
             sq.gn.valid = 0;
             if (ui.gfilled)
                 sq.fill = 0, ui.gfilled = 0;
@@ -1158,24 +1160,39 @@ static void gig_poll(void)
     if (gr.pending && cur == gr.bar) {
         uint8_t p = gr.pending;
         gr.pending = 0;
-        if ((p & (GP_DRUMS | GP_BREAK | GP_DROP | GP_END)) && g->fills)
-            sq.fill = 1, ui.gfilled = 1;
+        if (g->fills && ((p & (GP_DRUMS | GP_DROP | GP_END)) || ((p & GP_BREAK) && !g->strips)))
+            sq.fill = 1, ui.gfilled = 1;            /* the drop-out fill (a strip just starts, on the one) */
         if (p & GP_DRUMS)
             gig_new_drums(), ui_say("GIG: NEW DRUMS", 0);
         if (p & GP_SYNTH)
             gig_new_synth(), ui_say("GIG: NEW SYNTH LINE", 0);
         if (p & GP_BREAK) {
+            static const uint8_t ROT[3] = {SQ_STRIP_HATS, SQ_STRIP_BASS, SQ_STRIP_KICK};
             gr.brk_start = cur + 1u;
-            gr.brk_bars = 8u << g->blen;
             gr.brk_ms = now;
-            ui_say("GIG: BREAKDOWN", 0);
+            if (!g->strips) {
+                gr.strip = 0;
+                gr.brk_bars = gig_brk_len(g, 0);
+                ui_say("GIG: BREAKDOWN", 0);
+            } else {
+                gr.strip = ROT[gr.strip_next % 3u];
+                gr.strip_next = (uint8_t)((gr.strip_next + 1u) % 3u);
+                gr.brk_bars = gig_brk_len(g, gr.strip);
+                ui_say(gr.strip == SQ_STRIP_HATS ? "GIG: HATS OUT" : gr.strip == SQ_STRIP_BASS ? "GIG: BASS OUT" :
+                       "GIG: KICK OUT", 0);
+            }
         }
         if (p & GP_DROP) {
             gr.brk_bars = 0;
-            gr.drop_bar = cur + 1u;
-            if (g->dropnew)
-                gig_new_drums();
-            ui_say("GIG: DROP", 0);
+            if (gr.strip) {                         /* a strip ends: the part back on the one, nothing else */
+                gr.strip = 0;
+                ui_say("GIG: BACK IN", 0);
+            } else {
+                gr.drop_bar = cur + 1u;
+                if (g->dropnew)
+                    gig_new_drums();
+                ui_say("GIG: DROP", 0);
+            }
         }
         if (p & GP_END)
             gr.stopping = 1;
@@ -1191,8 +1208,11 @@ static void gig_poll(void)
     }
     e = gig_energy(g, t, sq.k.bpm);
     d = e, a = b = e;
-    if (gr.brk_bars && n >= gr.brk_start) {         /* the breakdown: kick out, drums down, the build at its end */
-        uint32_t end = gr.brk_start + gr.brk_bars, B = g->build ? (gr.brk_bars < 16u ? 4u : 8u) : 0u;
+    if (gr.brk_bars && n >= gr.brk_start && gr.strip) {   /* a strip: one part out, the energy as the curve has it */
+        strip = gr.strip;
+        gr.state = GS_STRIP;
+    } else if (gr.brk_bars && n >= gr.brk_start) {  /* CLASSIC: kick out, drums down, the build at its end */
+        uint32_t end = gr.brk_start + gr.brk_bars, B = gr.brk_bars < 16u ? 4u : 8u;
         uint32_t up = e + 10u > 100u ? 100u : e + 10u;
         kick_off = 1;
         if (B && n + B >= end)
@@ -1228,11 +1248,12 @@ static void gig_poll(void)
     sq.gn.set_bpm = n >= gr.hand_t;
     sq.gn.bpm = gig_glide(sq.k.bpm, bpm, 1u);
     sq.gn.kick_off = (uint8_t)kick_off;
+    sq.gn.strip = (uint8_t)strip;
     sq.gn.stop = gr.stopping && n % P == 0u;
     sq.gn.valid = 1;
     plat_unlock(lock);
     if (n < gr.hand_d || n < gr.hand_s || n < gr.hand_t)
-        if (gr.state != GS_BREAK && gr.state != GS_BUILD && gr.state != GS_DROP)
+        if (gr.state != GS_BREAK && gr.state != GS_BUILD && gr.state != GS_DROP && gr.state != GS_STRIP)
             gr.state = GS_HAND;
 }
 
@@ -1907,7 +1928,7 @@ static void gig_next_text(char *b)
     const char *what = "";
     if (gr.brk_bars) {
         uint32_t end = gr.brk_start + gr.brk_bars;
-        best = end > cur ? (end - cur - 1u) * bm + bm - (now % bm) : 0u, what = "DROP ";
+        best = end > cur ? (end - cur - 1u) * bm + bm - (now % bm) : 0u, what = gr.strip ? "BACK " : "DROP ";
     } else {
         uint32_t len = gig_len_ms(g);
         if (g->brk && (w = gr.brk_ms + g->brk * 60000u) < best) {
@@ -1945,7 +1966,7 @@ static void ui_main_gig(int32_t y0)
     }
     ui_clock(b, now);
     tk_t(4, y0 + 2, &TK_B24, 1, b, tk_ink);
-    tk_tab(238 - tk_tw(&TK_B16, 1, GS_NAME[gr.state]) - 10, y0 + 1, &TK_B16, GS_NAME[gr.state], 1);
+    tk_tab(238 - tk_tw(&TK_B16, 1, gig_state_name()) - 10, y0 + 1, &TK_B16, gig_state_name(), 1);
     {
         uint32_t P = gig_phrase(g), cur = gig_bar_now();
         str_cpy(b, "BAR ", 5);

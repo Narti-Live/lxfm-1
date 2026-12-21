@@ -233,6 +233,8 @@ int main(int argc, char **argv)
                     if (e->fl & LF_GHOST) gh[0] |= e->b[0], gh[1] |= e->b[1];
                     else nm[0] |= e->b[0], nm[1] |= e->b[1];
                 }
+                lib_st = ST_HOUSE;                  /* (the grids as written; techno softens its backbeat:
+                                                     * cheese_test checks that) */
                 lib_voice(g, v, &t);
                 for (s = 0; s < 32u; s++) {
                     uint32_t want = (m[s >> 4] >> (s & 15u)) & 1u, ghost = ((gh[s >> 4] & ~nm[s >> 4]) >> (s & 15u)) & 1u;

@@ -89,15 +89,28 @@ typedef struct {
     uint64_t el_q8;                                 /* GIG: playing time since PLAY, Q8 samples */
     struct {                                        /* GIG: what the next bar brings, set by the main loop during the
                                                      * bar before, taken on the bar's first 16th */
-        volatile uint8_t valid, stop, kick_off, set_d, set_a, set_b, set_bpm;
+        volatile uint8_t valid, stop, kick_off, strip, set_d, set_a, set_b, set_bpm;
         uint8_t denergy, aen, ben, bpm;
     } gn;
-    volatile uint8_t gig_kick_off;                  /* GIG breakdown: the kick out (a fill still plays) */
+    volatile uint8_t gig_kick_off;                  /* GIG classic breakdown: the kick out (a fill still plays) */
+    uint32_t kick_tick;                             /* the tick (+1) a kick last went out on: the bass keeps off it */
+    volatile uint8_t gig_strip;                     /* GIG strip: SQ_STRIP_* parts out for a few bars, the rest as is */
     volatile uint8_t bkill;                         /* ARP held: BASS KILL, the kick and SYN B out (2: let go, back
                                                      * on the next bar's one) */
     volatile uint8_t sc_done;                       /* SOUNDCHECK finished */
 } sq_t;
 static sq_t sq;
+enum { SQ_STRIP_HATS = 1, SQ_STRIP_BASS = 2, SQ_STRIP_KICK = 4 };
+static int sq_bass_out(void) { return sq.bkill || (sq.gig_strip & SQ_STRIP_BASS); }
+/* LOW END: in techno the kick and the bass never start on the same 16th (two subs at the same millisecond fight on a
+ * club system): SYN B rolls between the kicks, kick - bass - bass - bass. ELECTRO and BREAKS lock their bass to the
+ * kick by design, HOUSE and DEEP swing round it, TRIP is a band */
+static int sq_bass_off_kick(void)
+{
+    uint32_t st = sq.pat.style;
+    return sq.kick_tick == sq.tick + 1u &&
+           (st == ST_HYPNO || st == ST_PEAK || st == ST_MINIMAL || st == ST_GROOVE || st == ST_DUB);
+}
 
 static uint32_t sq_rand(void)
 {
@@ -151,9 +164,31 @@ static uint32_t sq_sc_on(void)
         return 0;
     return c;
 }
+/* MICRO-TIMING: hats and percussion a hair behind the grid, a different hair each hit (the kick, snare and clap
+ * stay on it). Late only, never early. Max per style, in 1/100 ms: a machine stays tight, techno breathes */
+static const uint16_t SQ_LATE[TK_NSTYLE] = {
+    350, 350, 400, 300, 100, 150, 250, 300, 350, 400 /* HYPNO PEAK DUB MINIMAL ELECTRO HOUSE BREAKS GROOVE DEEP TRIP */
+};
+static uint32_t sq_late_q8(uint32_t v)
+{
+    uint32_t mx;
+    if (v == V_KICK || v == V_SNARE || v == V_CLAP || sq.fill)
+        return 0;
+    mx = SQ_LATE[sq.pat.style % TK_NSTYLE] * 441u / 100u;   /* in samples at 44.1 kHz */
+    if (v != V_HH1 && v != V_HH2)
+        mx = mx * 3u / 4u;
+    else if ((sq.ds & 3u) == 2u)                    /* the off-beat hat leans back the most: its weight */
+        return (mx / 2u + sq_rand() % (mx / 2u + 1u)) << 8;
+    else
+        mx = mx * 2u / 3u;
+    return (mx / 8u + sq_rand() % (mx - mx / 8u + 1u)) << 8;
+}
 static void sq_drum(uint32_t v, uint32_t t, uint32_t vel, uint32_t open, uint32_t rat, uint32_t step_q8)
 {
     uint32_t note = open ? TK_NOTE_OPEN[v] : TK_NOTE[v], ch = (sq.k.dch - 1u) & 15u, i;
+    if (v == V_KICK)
+        sq.kick_tick = sq.tick + 1u;
+    t += sq_late_q8(v);
     sq_push(t, EV_MSG, 0x90u | ch, note, vel);
     if (v == V_KICK && sq_sc_on())                  /* T-8 SIDECHAIN: the same kick on the T-8's BD */
         sq_push(t, EV_MSG, 0x90u | ((sq.sc_ch - 1u) & 15u), 36u, vel);
@@ -162,19 +197,20 @@ static void sq_drum(uint32_t v, uint32_t t, uint32_t vel, uint32_t open, uint32_
     sq.flash |= (uint8_t)(1u << v);
 }
 
-/* FX held: the fill for this step of the bar (snare run with a crescendo and a roll, toms falling, the kick out for
- * the last beat, an open hat and a clap into the one) */
+/* FX held: a DROP-OUT fill, the underground way: no snare roll, no crescendo, no clap ratchet. The groove thins in
+ * the last beats (hats from beat 4, the kick for the last two 16ths) so the one lands in space: a soft snare ghost,
+ * two low toms and one open hat are all that speak */
 static int sq_fill(uint32_t v, uint32_t b, uint32_t *vel, uint32_t *open, uint32_t *rat)
 {
     *open = 0;
     *rat = 0;
     switch (v) {
-    case V_KICK: if (b >= 12u) return 0; return -1;
-    case V_SNARE: if (b < 8u) return -1; *vel = 50u + (b - 8u) * 10u; *rat = b >= 14u ? 1u : 0u; return 1;
-    case V_DRUM1: if (b == 11u || b == 13u || b == 15u) { *vel = 100u; return 1; } return b >= 10u ? 0 : -1;
-    case V_DRUM2: if (b == 10u || b == 12u || b == 14u) { *vel = 100u; return 1; } return b >= 10u ? 0 : -1;
-    case V_HH1: if (b == 14u) { *vel = 110u; *open = 1; return 1; } return -1;
-    case V_CLAP: if (b == 15u) { *vel = 120u; *rat = 1; return 1; } return -1;
+    case V_KICK: return b >= 14u ? 0 : -1;
+    case V_SNARE: if (b == 13u) { *vel = 46u; return 1; } return b >= 12u ? 0 : -1;
+    case V_DRUM1: if (b == 10u) { *vel = 78u; return 1; } return b >= 10u ? 0 : -1;
+    case V_DRUM2: if (b == 14u) { *vel = 70u; return 1; } return b >= 10u ? 0 : -1;
+    case V_HH1: if (b == 14u) { *vel = 72u; *open = 1; return 1; } return b >= 12u ? 0 : -1;
+    case V_HH2: case V_CLAP: return b >= 12u ? 0 : -1;
     default: return -1;                             /* -1: the pattern as it is */
     }
 }
@@ -194,8 +230,10 @@ static void sq_drum_step(uint32_t t, uint32_t step_q8)
         int f;
         if ((sq.k.mutes >> v) & 1u)
             continue;
-        if (v == V_KICK && (sq.gig_kick_off || sq.bkill))
-            continue;                               /* GIG: the breakdown; ARP: the bass kill */
+        if (v == V_KICK && (sq.gig_kick_off || sq.bkill || (sq.gig_strip & SQ_STRIP_KICK)))
+            continue;                               /* GIG: the breakdown or a strip; ARP: the bass kill */
+        if ((v == V_HH1 || v == V_HH2) && (sq.gig_strip & SQ_STRIP_HATS))
+            continue;                               /* GIG: the hats stripped */
         if (sq.fill && (f = sq_fill(v, b, &vel, &open, &rat)) >= 0) {
             if (f)
                 sq_drum(v, t, vel, open, rat, step_q8);
@@ -227,7 +265,8 @@ static void sq_drum_step(uint32_t t, uint32_t step_q8)
     }
     /* HIGH ENERGY: a closed hat on every 16th the pattern leaves empty, the 8ths louder (not in a breakdown, not with
      * HAT 1 muted, not over FILL) */
-    if (sq.drive && !hat && !sq.fill && !sq.gig_kick_off && !((sq.k.mutes >> V_HH1) & 1u))
+    if (sq.drive && !hat && !sq.fill && !sq.gig_kick_off && !(sq.gig_strip & SQ_STRIP_HATS) &&
+        !((sq.k.mutes >> V_HH1) & 1u))
         sq_drum(V_HH1, t, (b & 3u) == 0u ? 100u : (b & 1u) == 0u ? 84u : 62u, 0, 0, step_q8);
 }
 
@@ -262,22 +301,22 @@ static uint32_t sq_nts_on(void)
  * harmonic scales, a pentatonic's gap) the NTS-1 plays the root alone rather than a note out of key */
 static uint32_t sq_nts_type(const tk_mstep_t *m)
 {
-    static const uint8_t L_DUB[] = {CW_DUB, CW_MIN9, CW_MIN7, CW_MAJ7, CW_DOM7, CW_M7B5, CW_MINOR, CW_MAJOR, CW_SUS4,
-                                    CW_SUS2, CW_FIFTH, CW_ROOT};
-    static const uint8_t L_NINE[] = {CW_MIN9, CW_MIN7, CW_MAJ7, CW_DOM7, CW_M7B5, CW_MINOR, CW_MAJOR, CW_SUS4,
-                                     CW_SUS2, CW_FIFTH, CW_ROOT};
-    static const uint8_t L_SEV[] = {CW_MIN7, CW_MAJ7, CW_DOM7, CW_M7B5, CW_MINOR, CW_MAJOR, CW_SUS4, CW_SUS2,
-                                    CW_FIFTH, CW_ROOT};
-    static const uint8_t L_TRI[] = {CW_MINOR, CW_MAJOR, CW_SUS4, CW_SUS2, CW_M7B5, CW_FIFTH, CW_ROOT};
+    /* No bright major colours (the "uplifting" tell): the in-key lists hold only minor, suspended, half-diminished
+     * and open shapes. DUB, DEEP, HOUSE and GROOVE play one chord SHAPE moved in parallel up and down the scale, as
+     * the dub stab is played (one fixed hand on the keys), so the colour stays the same dark one wherever it goes */
+    static const uint8_t L_SEV[] = {CW_MIN7, CW_M7B5, CW_SUS4, CW_MINOR, CW_SUS2, CW_FIFTH, CW_ROOT};
+    static const uint8_t L_TRI[] = {CW_MINOR, CW_SUS4, CW_SUS2, CW_FIFTH, CW_M7B5, CW_ROOT};
     const uint8_t *sc = TK_SCALES[sq.k.scale % TK_NSCALE], *l;
     uint32_t mask = 0, root = sc[m->deg % 7u], i, n, st = sq.pat.style;
+    if (st == ST_DUB)
+        return CW_DUB;
+    if (st == ST_DEEP)
+        return CW_MIN9;
+    if (st == ST_HOUSE || st == ST_GROOVE)
+        return CW_MIN7;
     for (i = 0; i < 7u; i++)
         mask |= 1u << sc[i];
-    if (st == ST_DUB)
-        l = L_DUB, n = sizeof L_DUB;
-    else if (m->chord >= 6u && (st == ST_DEEP || st == ST_HOUSE || st == ST_GROOVE))
-        l = L_NINE, n = sizeof L_NINE;
-    else if (m->chord >= 6u)
+    if (m->chord >= 6u)
         l = L_SEV, n = sizeof L_SEV;
     else
         l = L_TRI, n = sizeof L_TRI;
@@ -381,10 +420,10 @@ static void sq_echo_tick(uint32_t t, uint32_t tq)
             sq.echo_n = 0;                          /* a new call */
         sq.echo_i = 0;
     }
-    if (w != 1u || sq.k.cr != 2u || sq.bkill)
+    if (w != 1u || sq.k.cr != 2u || sq_bass_out())
         return;
     while (sq.echo_i < sq.echo_n && sq.echo[sq.echo_i].off <= off) {
-        if (sq.echo[sq.echo_i].off == off) {
+        if (sq.echo[sq.echo_i].off == off && !sq_bass_off_kick()) {
             tk_mstep_t e = {0};
             uint32_t n;
             e.deg = sq.echo[sq.echo_i].deg;
@@ -406,7 +445,8 @@ static void sq_mel_step(uint32_t lane, uint32_t t, uint32_t div_q8)
     static const uint8_t GATE_PCT[4] = {45, 85, 160, 0};
     const tk_lane_t *L = &sq.k.l[lane];
     uint32_t len = TK_MLENS[L->len % TK_NMLEN], s = sq.ms[lane] % len;
-    uint32_t e255 = L->energy * 255u / 100u, thr = 25u + L->energy * 230u / 100u;
+    /* (e255 stops at 254: 255 in a step's accent / jump means never, even at full energy) */
+    uint32_t e255 = L->energy >= 100u ? 254u : L->energy * 255u / 100u, thr = 25u + L->energy * 230u / 100u;
     const tk_mstep_t *m = &sq.pat.m[lane][s];
     uint32_t n1, n2 = 0, vel, gate, acc_thr, sld_thr;
     int slide;
@@ -427,11 +467,23 @@ static void sq_mel_step(uint32_t lane, uint32_t t, uint32_t div_q8)
             thr = thr + 70u > 255u ? 255u : thr + 70u;
         }
     }
-    if (!m->on || L->mute || (lane == 1u && sq.bkill) || m->prio > thr ||
+    if (!m->on || L->mute || (lane == 1u && sq_bass_out()) || m->prio > thr ||
         (sq_rand() % 25500u) >= (uint32_t)m->prob * L->prob) {
         if (sq.held[lane][0] && sq.held_slide[lane])
             sq_mel_release(lane, t, 0);             /* a slide into nothing ends there */
         return;
+    }
+    if (lane == 1u && sq_bass_off_kick()) {         /* LOW END: a bass note on the kick moves a 16th later, into the
+                                                     * gap (or goes, if the line has its own note there) */
+        uint32_t six = div_q8 / (sq.trip ? TK_DIVS_T[L->div % TK_NDIV] : TK_DIVS[L->div % TK_NDIV]) * 6u;
+        uint32_t dt = sq.trip ? TK_DIVS_T[L->div % TK_NDIV] : TK_DIVS[L->div % TK_NDIV];
+        if (dt <= 6u && sq.pat.m[1][(s + 1u) % len].on) {
+            if (sq.held[1][0] && sq.held_slide[1])
+                sq_mel_release(1, t, 0);
+            return;
+        }
+        t += six;
+        div_q8 = div_q8 > six + six / 2u ? div_q8 - six : six / 2u;
     }
     n1 = sq_note_of(lane, m, 0, m->jmp <= e255 ? 1 : 0);
     if (m->chord && sq.voices[lane] >= 2u)          /* (a mono synth would play the chord's top note instead) */
@@ -482,7 +534,7 @@ static void sq_mel_step(uint32_t lane, uint32_t t, uint32_t div_q8)
 }
 
 /* HIGH ENERGY: a 16th (drum step b of the bar, at t, swung as the drums) where a melody has nothing sounding gets a
- * short note: SYN B (the bass) on every 16th, the octave up on the off-beat 8ths, a breath before the one every
+ * short note: SYN B (the bass) on every 16th, one note, the off-beat 8ths accented, a breath before the one every
  * fourth bar and two 16ths left out every other bar so it still grooves; a long bass note ends for it, a sliding
  * one slides into it (the T-8's acid); through call and response too. SYN A on the 8ths only, softer, only where nothing sounds, and not in its
  * quiet window. From the last note each played, so it stays in key and in the phrase. Not in triplets, a breakdown,
@@ -497,7 +549,7 @@ static void sq_drive_fill(uint32_t ds, uint32_t t, uint32_t tq)
     for (l = 0; l < TK_NL; l++) {
         uint32_t n = sq.last_n[l], gate, vel;
         int sl = 0;
-        if (!n || sq.k.l[l].mute || (l == 1u && sq.bkill))
+        if (!n || sq.k.l[l].mute || (l == 1u && (sq_bass_out() || sq_bass_off_kick())))
             continue;                               /* nothing played yet, or silenced */
         if (l == 0u && (w == 1u || sq.held_slide[0] || (int32_t)(t - sq.m_end[0]) < 0))
             continue;                               /* the Nyx: its quiet window, or a note still sounding */
@@ -505,14 +557,14 @@ static void sq_drive_fill(uint32_t ds, uint32_t t, uint32_t tq)
             continue;
         if (l == 1u && (uint32_t)(t - sq.held_t[1]) < tq * 4u)
             continue;                               /* this 16th has its own bass note */
-        if (l == 1u && (b & 3u) == 2u && n + 12u <= 127u)
-            n += 12u;                               /* the bass: the octave on the off-beat 8ths */
         if (l == 1u && sq.held[1][0] && (sq.held_slide[1] || (int32_t)(t - sq.m_end[1]) < 0)) {
             sl = sq.held_slide[1] && sq.held[1][0] != n;   /* a slide slides into the fill (the T-8's acid) */
             if (!sl)
                 sq_mel_release(1, t, 0);            /* a long bass note ends here for the roll */
         }
-        vel = l ? ((b & 3u) == 0u ? 100u : 88u) : 76u;
+        /* the bass rolls on one note (no octave bouncing): the dynamics carry it, the off-beat 8th pushed, the
+         * 16ths between back */
+        vel = l ? ((b & 3u) == 2u ? 104u : (b & 3u) == 0u ? 92u : 70u + sq_rand() % 10u) : 76u;
         gate = tq * 6u * 45u / 100u;
         sq_push(t, EV_MSG, 0x90u | sq_ch(l), n, vel);   /* (not sq_note_on: held_t stays the real note's) */
         if (sl)
@@ -544,6 +596,7 @@ static void sq_start(uint32_t now_q8)
     sq.nts_cc = 255;                                /* the first chord sets the NTS-1's ALT */
     sq.gn.valid = 0;
     sq.gig_kick_off = 0;
+    sq.gig_strip = 0;
     sq.trip = sq.k.trip;
     for (l = 0; l < TK_NL; l++)
         sq.ms[l] = 0;
@@ -803,6 +856,9 @@ static void sq_block(uint32_t s0, uint32_t n)
                 if (sq.gn.set_bpm)
                     sq.k.bpm = sq.gn.bpm, tq = sq_tick_q8();
                 sq.gig_kick_off = sq.gn.kick_off;
+                if ((sq.gn.strip & SQ_STRIP_BASS) && !(sq.gig_strip & SQ_STRIP_BASS) && sq.held[1][0])
+                    sq_mel_release(1, t, 0);        /* the bass stripped: its note ends on the one */
+                sq.gig_strip = sq.gn.strip;
                 sq.gn.valid = 0;
             }
             if (sq.ds % 16u == 0u && sq.bkill == 2u)

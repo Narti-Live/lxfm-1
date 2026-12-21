@@ -156,14 +156,22 @@ int main(void)
                         tot++;
                         seen[ty]++;
                         root_only += ty == CW_ROOT;
-                        CHECK(ty < CW_NCH && in_key(s, i, ty), "scale %u deg %u hint %u style %u: %s out of key", s, i,
-                              HINTS[k], st, TK_CW_NAME[ty % CW_NCH]);
-                        if (st == ST_DUB && s == 0u && (i % 7u) == 0u)
-                            CHECK(ty == CW_DUB, "DUB in minor on the root plays the open minor 7th (%s)", TK_CW_NAME[ty]);
-                        if (st == ST_DEEP && s == 2u && (i % 7u) == 0u && HINTS[k] >= 6u)
-                            CHECK(ty == CW_MIN9, "DEEP in dorian on the root plays a minor 9th (%s)", TK_CW_NAME[ty]);
-                        if (s == 0u || s == 1u || s == 2u || s == 6u || s == 11u || s == 12u || s == 13u)
-                            CHECK(ty != CW_ROOT, "%s degree %u: a chord, not the root alone", TK_SCALE_NAME[s], i % 7u);
+                        /* no major colours anywhere; DUB, DEEP, HOUSE, GROOVE: one shape moved in parallel (the dub
+                         * stab), the rest in key */
+                        CHECK(ty != CW_MAJOR && ty != CW_MAJ7 && ty != CW_DOM7, "style %u: a major chord (%s)", st,
+                              TK_CW_NAME[ty % CW_NCH]);
+                        if (st == ST_DUB)
+                            CHECK(ty == CW_DUB, "DUB: always the dub shape (%s)", TK_CW_NAME[ty % CW_NCH]);
+                        else if (st == ST_DEEP)
+                            CHECK(ty == CW_MIN9, "DEEP: always the minor 9th shape (%s)", TK_CW_NAME[ty % CW_NCH]);
+                        else if (st == ST_HOUSE || st == ST_GROOVE)
+                            CHECK(ty == CW_MIN7, "HOUSE / GROOVE: always the minor 7th shape (%s)", TK_CW_NAME[ty % CW_NCH]);
+                        else {
+                            CHECK(ty < CW_NCH && in_key(s, i, ty), "scale %u deg %u hint %u style %u: %s out of key", s,
+                                  i, HINTS[k], st, TK_CW_NAME[ty % CW_NCH]);
+                            if (s == 0u || s == 1u || s == 2u || s == 6u || s == 11u || s == 12u || s == 13u)
+                                CHECK(ty != CW_ROOT, "%s degree %u: a chord, not the root alone", TK_SCALE_NAME[s], i % 7u);
+                        }
                     }
                 }
         printf("chords picked over %u cases:", tot);

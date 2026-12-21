@@ -78,7 +78,7 @@ static void gen_kick(const tk_pat_t *p, tk_dtrk_t *t, uint32_t st)
         for (b = 0; b < 2u; b++)
             for (i = 0; i < 6u && f->k[b][i] != 255u; i++) {
                 uint32_t s = f->k[b][i];
-                tk_hit(t, b * 16u + s, st == ST_ELECTRO ? (s ? 112u : 127u) : (s ? HV(96u, 20u) : 124u),
+                tk_hit(t, b * 16u + s, st == ST_ELECTRO ? (s ? HV(98u, 18u) : HV(116u, 11u)) : (s ? HV(96u, 20u) : 124u),
                        s == 0u ? 0u : i == 1u ? 64u : 120u + i * 25u, 255u, 0);
             }
         return;
@@ -151,13 +151,13 @@ static void gen_hh1(const tk_pat_t *p, tk_dtrk_t *t, uint32_t st)
     for (s = 0; s < TK_DMAX; s++) {
         uint32_t q = s & 3u, off8 = q == 2u;
         if (ho_on(om, s))
-            tk_hit(t, s, machine ? 118u : soft ? HV(80u, 18u) : HV(100u, 16u), off8 ? 0u : 70u, 255u, DF_OPEN);
+            tk_hit(t, s, machine ? HV(96u, 20u) : soft ? HV(80u, 18u) : HV(100u, 16u), off8 ? 0u : 70u, 255u, DF_OPEN);
         else if (om == HO_NONE && off8 && st != ST_ELECTRO && st != ST_BREAKS)
             tk_hit(t, s, soft ? HV(80u, 16u) : HV(96u, 14u), 0u, 255u, 0u);   /* no open hat: the off-beat closed */
         else if (hc_on(cm, s)) {
             uint32_t accented = acc == 0u ? off8 : acc == 1u ? q == 0u : (s % 3u) == 0u, v;
             if (machine)
-                v = accented ? 118u : 76u;          /* the 808: two levels, the accent */
+                v = accented ? HV(100u, 18u) : HV(58u, 22u);   /* the 808's accent, with the hand on the fader */
             else
                 v = accented ? HV(74u, 16u) : soft ? HV(30u, 14u) : HV(42u, 24u);
             tk_hit(t, s, v, accented ? 60u : q == 0u ? 150u : 110u + tk_rr(90u), soft ? 200u : 255u, 0u);
@@ -241,20 +241,23 @@ static void gen_clap(const tk_pat_t *p, tk_dtrk_t *t, uint32_t st)
         else if (fig == 1u) tk_hit(t, 14, 70, 160, 200, 0), tk_hit(t, 30, 74, 160, 200, 0);
         else tk_bars(t, BEATS, 4, HV(62u, 12u), 110, 230, 0);       /* Phase Fatale: a soft clap on all four */
         break;
-    case ST_PEAK:
+    case ST_PEAK:                                   /* no bright clap on every 2 and 4 (the EDM tell): */
         if (fig == 0u) {                            /* dark Berlin: the second kick only, a turnaround at the end */
-            tk_hit(t, 4, HV(108u, 10u), 20, 255, 0);
-            tk_hit(t, 20, HV(96u, 10u), 40, 255, 0);
-            tk_hit(t, 30, 84, 160, 230, 0);
-        } else
-            tk_bars(t, BACK, 2, HV(110u, 12u), 20, 255, 0);
+            tk_hit(t, 4, HV(88u, 12u), 40, 255, 0);
+            tk_hit(t, 20, HV(80u, 12u), 60, 255, 0);
+            tk_hit(t, 30, HV(58u, 10u), 170, 220, 0);
+        } else if (fig == 1u) {                     /* one clap, on bar two's fourth beat, under the kick */
+            tk_hit(t, 28, HV(80u, 12u), 70, 255, 0);
+            tk_hit(t, 13, HV(44u, 12u), 190, 200, 0);
+        } else                                      /* the backbeat as a dull layer under the kick, it comes late */
+            tk_bars(t, BACK, 2, HV(64u, 12u), 110, 240, 0);
         break;
     case ST_DUB: tk_bars(t, BACK, 2, HV(66u, 12u), 40, 240, 0); break;
     case ST_MINIMAL:
         if (fig == 2u) tk_hit(t, 12, 70, 60, 240, 0), tk_hit(t, 28, 70, 60, 240, 0);
         else tk_bars(t, BACK, 2, HV(76u, 14u), 50, 240, 0);
         break;
-    case ST_ELECTRO: tk_bars(t, BACK, 2, 116, 10, 255, 0); break;   /* the 808 clap with the snare */
+    case ST_ELECTRO: tk_bars(t, BACK, 2, HV(86u, 20u), 30, 255, 0); break;   /* the 808 clap under the snare */
     case ST_HOUSE:
         tk_bars(t, BACK, 2, HV(108u, 12u), 10, 255, 0);
         if (fig != 2u) tk_hit(t, fig ? 31u : 15u, 60, 170, 200, 0);
@@ -277,20 +280,23 @@ static void gen_snare(const tk_pat_t *p, tk_dtrk_t *t, uint32_t st)
         const kfig_t *f = fig_of(p);
         for (b = 0; b < 2u; b++) {
             for (i = 0; i < 6u && f->s[b][i] != 255u; i++)
-                tk_hit(t, b * 16u + f->s[b][i], st == ST_ELECTRO ? 120u : HV(112u, 14u), i < 2u ? 0u : 90u, 255u, 0);
+                tk_hit(t, b * 16u + f->s[b][i], st == ST_ELECTRO ? HV(104u, 18u) : HV(112u, 14u), i < 2u ? 0u : 90u, 255u, 0);
             for (i = 0; i < 4u && f->g[b][i] != 255u; i++)
-                tk_hit(t, b * 16u + f->g[b][i], st == ST_ELECTRO ? 84u : HV(40u, 34u), 110u + i * 35u,
+                tk_hit(t, b * 16u + f->g[b][i], st == ST_ELECTRO ? HV(56u, 26u) : HV(40u, 34u), 110u + i * 35u,
                        st == ST_ELECTRO ? 255u : 200u, 0);
         }
         if (st == ST_BREAKS && fig == 0u)           /* a roll into the one */
             tk_hit(t, 30, 64, 170, 220, 1), tk_hit(t, 31, 80, 180, 220, 1);
         return;
     }
-    case ST_PEAK:                                   /* a subtle snare answering the clap, or a build */
-        if (fig == 0u)
-            for (i = 24; i < 32u; i++)
-                tk_hit(t, i, 40u + (i - 24u) * 10u, 150u + (31u - i) * 8u, 220u, i >= 30u ? 1u : 0u);
-        else
+    case ST_PEAK:                                   /* a subtle snare answering the clap, or sticks: ghosts in odd
+                                                     * places, never a build-up roll */
+        if (fig == 0u) {
+            static const uint8_t SK[5] = {7, 13, 19, 26, 31};
+            for (i = 0; i < 5u; i++)
+                if (i < 2u || tk_chance(60))
+                    tk_hit(t, SK[i], HV(34u, 22u), 130u + i * 25u, 200u, 0);
+        } else
             tk_hit(t, 28, 62, 120, 230, 0), tk_hit(t, fig == 1u ? 7u : 23u, 44, 190, 200, 0);
         return;
     case ST_DUB: tk_bars(t, BACK, 2, HV(54u, 10u), 60, 230, 0); return;   /* the 808 snare the clap doubles */
@@ -394,7 +400,7 @@ static void gen_perc(const tk_pat_t *p, tk_dtrk_t *t, uint32_t v, uint32_t st)
     case ST_ELECTRO: {                              /* 808 congas and the cowbell, syncopated, machine-flat */
         static const uint8_t C[8] = {2, 3, 6, 9, 11, 13, 14, 7};
         for (i = 0; i < 2u + tk_rr(3u); i++)
-            tk_bars(t, &C[tk_rr(8u)], 1, v == V_MULTI ? 100u : 108u, 40u + i * 30u, 240u, 0);
+            tk_bars(t, &C[tk_rr(8u)], 1, v == V_MULTI ? HV(84u, 26u) : HV(90u, 24u), 40u + i * 30u, 240u, 0);
         break;
     }
     case ST_HOUSE:                                  /* congas low / high, a clave (3-2 or 2-3) on MULTI */
@@ -522,6 +528,7 @@ static int lib_pick(uint32_t st, uint32_t v, uint64_t ex)
             return (int)g;
     return -1;
 }
+static uint32_t lib_st;                             /* the style the grooves are laid for */
 static void lib_voice(uint32_t g, uint32_t v, tk_dtrk_t *t)
 {
     const tk_groove_t *gr = &TK_GROOVE[g];
@@ -559,6 +566,16 @@ static void lib_voice(uint32_t g, uint32_t v, tk_dtrk_t *t)
                     fl |= DF_OPEN;
                 if (e->fl & LF_RAT)
                     fl |= 1u;
+                if ((v == V_CLAP || v == V_SNARE) && !(e->fl & LF_GHOST) && (s == 4u || s == 12u) &&
+                    (lib_st == ST_PEAK || lib_st == ST_HYPNO || lib_st == ST_MINIMAL || lib_st == ST_DUB ||
+                     lib_st == ST_GROOVE || lib_st == ST_DEEP)) {
+                    /* techno: the backbeat is a dull layer under the kick, never the bright clap on 2 and 4 of
+                     * commercial techno, and it comes in late with ENERGY */
+                    if (lib_st == ST_GROOVE || lib_st == ST_DEEP)
+                        vel = HV(78u, 14u);         /* (groove and deep keep their backbeat, softer) */
+                    else
+                        vel = HV(66u, 14u), prio = prio < 96u ? 96u + (s * 3u) % 30u : prio;
+                }
                 tk_hit(t, b * 16u + s, vel, prio, prob, fl);
             }
 }
@@ -584,8 +601,9 @@ static void kick_rule(tk_pat_t *p)
 {
     tk_dtrk_t *t = &p->d[V_KICK];
     uint32_t s;
-    if (!tk_straight_style(p->style) || (p->style != ST_HYPNO && tk_chance(5)))
-        return;                                     /* (HYPNO: always: the pulse is the anchor) */
+    if (!tk_straight_style(p->style) || (p->style != ST_HYPNO && tk_chance(2)))
+        return;                                     /* (HYPNO: always: the pulse is the anchor; the others one time
+                                                     * in fifty a kick of their own) */
     for (s = 0; s < TK_DMAX; s++) {
         tk_dstep_t *d = &t->s[s];
         if (s & 3u) {
@@ -610,6 +628,7 @@ static void tk_gen_voice(tk_pat_t *p, uint32_t v, uint32_t seed)
     static tk_dtrk_t cand, alt, best;
     uint32_t c, bd = 0, st = p->style;
     tk_seed(seed ^ (v * 0x45D9F3Bu));
+    lib_st = st;
     if (st == ST_HYPNO) {                           /* HYPNO: its own loops, the furthest of ten */
         for (c = 0; c < 10u; c++) {
             uint32_t d;
@@ -763,9 +782,10 @@ static int lib_whole(tk_pat_t *p, uint32_t seed)
     lib_ri &= 3u;
     return tk_groove_last = best;
 }
-static void drums_once(tk_pat_t *p, uint32_t seed)
+static void drums_once0(tk_pat_t *p, uint32_t seed)
 {
     uint32_t v;
+    lib_st = p->style;
     if (p->style == ST_HYPNO) {                     /* HYPNO: polymetric loops over a steady kick (tk_gen_hypno.inc) */
         tk_seed(seed ^ 0x4859u);
         tk_groove_last = -1;
@@ -802,6 +822,58 @@ static void drums_once(tk_pat_t *p, uint32_t seed)
         if (!((p->style == ST_ELECTRO || p->style == ST_BREAKS) && (v == V_KICK || v == V_SNARE || v == V_CLAP)))
             tk_gen_voice(p, v, seed + v * 7919u);
     kick_rule(p);
+}
+
+/* TECHNO LAYERS (PEAK, MINIMAL): what the underground builds a groove from instead of more sounds:
+ *   - a Euclidean loop of 3, 5 or 7 16ths on the metal / rim voice over the four: its accent lands somewhere new
+ *     every bar, forward motion with nothing added;
+ *   - the filtered low-tom groove of Tresor and hypnotic techno: DRUM 1 soft on syncopated 16ths (the e and the a),
+ *     rubbery, between the kicks (tune it low and close its decay on the DRM1). */
+static void tk_euclid_loop(tk_dtrk_t *t, uint32_t k, uint32_t n, uint32_t rot, uint32_t vel, uint32_t prio0, uint32_t prio)
+{
+    tk_dtrk_t c;
+    uint32_t i, s, first = 1;
+    tk_clear(&c);
+    for (i = 0; i < n; i++)
+        if (((i * k) % n) < k) {                    /* Bjorklund's spacing, the hits as even as n allows */
+            uint32_t at = (i + rot) % n;
+            tk_hit(&c, at, first ? HV(vel, 12u) : HV(vel - 22u, 16u), first ? prio0 : prio + tk_rr(40u), 235u, 0);
+            first = 0;
+        }
+    tk_clear(t);
+    for (s = 0; s < TK_DMAX; s++)
+        t->s[s] = c.s[s % n];
+    t->len = (uint8_t)n;
+}
+static void techno_layers(tk_pat_t *p)
+{
+    uint32_t s;
+    if (p->style != ST_PEAK && p->style != ST_MINIMAL)
+        return;
+    if (tk_chance(55)) {
+        static const uint8_t N[4] = {5, 7, 3, 7}, K[4] = {2, 3, 1, 2};
+        uint32_t i = tk_rr(4u);
+        tk_euclid_loop(&p->d[V_MULTI], K[i], N[i], tk_rr(N[i]), 74u, 60u + tk_rr(40u), 120u);
+    }
+    if (tk_chance(p->style == ST_PEAK ? 45 : 35)) {
+        static const uint8_t TG[4][4] = {{3, 6, 11, 14}, {2, 7, 10, 15}, {3, 9, 14, 99}, {1, 6, 11, 99}};
+        uint32_t g = tk_rr(4u), b, i;
+        tk_clear(&p->d[V_DRUM1]);
+        for (b = 0; b < 4u; b++)
+            for (i = 0; i < 4u && TG[g][i] != 99u; i++) {
+                s = b * 16u + TG[g][i];
+                if (i == 0u || (b & 1u) == 0u || tk_chance(80))
+                    tk_hit(&p->d[V_DRUM1], s, HV(58u, 22u), i ? 110u + tk_rr(70u) : 70u + tk_rr(30u), 235u, 0);
+            }
+    }
+}
+static void drums_once(tk_pat_t *p, uint32_t seed)
+{
+    drums_once0(p, seed);
+    if (p->style == ST_PEAK || p->style == ST_MINIMAL) {
+        tk_seed(seed ^ 0x7E4Cu);
+        techno_layers(p);
+    }
 }
 
 /* ------------------------------------------------------------------ the set memory
