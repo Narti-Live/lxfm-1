@@ -57,7 +57,7 @@ typedef struct {
 typedef struct {
     uint8_t energy, prob;           /* K3, K4: 0..100 % */
     uint8_t div;                    /* SELECT: TK_DIVS index */
-    uint8_t len;                    /* ALGORITHM: TK_MLENS index */
+    uint8_t len;                    /* ALGORITHM: TK_MLENS index, TK_MLEN_AUTO the pattern's own */
     uint8_t gate;                   /* ENV: 0 SHORT 1 MID 2 LONG 3 LEGATO */
     uint8_t oct;                    /* GLO: octave of the root, 0..5 (2: G2 = 43) */
     uint8_t ch;                     /* GLO: MIDI channel 1..16 */
@@ -69,7 +69,7 @@ typedef struct {
     uint8_t denergy, dprob;         /* K1, K2: 0..100 % */
     tk_lane_t l[TK_NL];             /* the melodies */
     uint8_t bpm;                    /* PRESETS: 80 .. 160 */
-    uint8_t dlen;                   /* GLO: drums 8 / 16 / 32 / 64 (0 .. 3) */
+    uint8_t dlen;                   /* GLO: drums 8 / 16 / 32 / 64 (0 .. 3), 4 AUTO */
     uint8_t swing;                  /* GLO: 49 = AUTO (the genre's own), 50 .. 75 % */
     uint8_t root;                   /* GLO (or SCL held + key): 0 = C .. 11, both lanes */
     uint8_t scale;                  /* GLO: TK_SCALES, both lanes */
@@ -103,6 +103,9 @@ static const char *const TK_DIV_NAME_T[TK_NDIV] = {"1/32T", "1/16T", "1/16T", "1
 static const uint8_t TK_MLENS[TK_NMLEN] = {2, 3, 4, 5, 6, 7, 8, 12, 16, 32, 64};
 #define TK_NDLEN 4u
 static const uint8_t TK_DLENS[TK_NDLEN] = {8, 16, 32, 64};
+/* AUTO lengths: one past each table (DRUM LOOP and ALGORITHM): the pattern's own loop, as long as it needs */
+#define TK_DLEN_AUTO TK_NDLEN
+#define TK_MLEN_AUTO TK_NMLEN
 #ifndef TK_BIG
 #define TK_BIG                      /* (the firmware puts the big tables in its pool RAM) */
 #endif
@@ -141,11 +144,11 @@ static void tk_knobs_default(tk_knobs_t *k)
     k->denergy = 60; k->dprob = 100;
     for (i = 0; i < TK_NL; i++) {
         tk_lane_t *l = &k->l[i];
-        l->energy = 55; l->prob = 100; l->div = 2; l->len = 8; l->gate = 1; l->mute = 0;
+        l->energy = 55; l->prob = 100; l->div = 2; l->len = TK_MLEN_AUTO; l->gate = 1; l->mute = 0;
     }
     k->l[0].oct = TK_A_OCT; k->l[0].ch = 1;                /* SYN A: the Nyx, G3 and up */
     k->l[1].oct = TK_B_OCT; k->l[1].ch = 2;                /* SYN B: the T-8's bass (its factory channel 2), G2 */
-    k->bpm = 132; k->dlen = 1; k->swing = 49; k->cr = 1; k->crspan = 1;
+    k->bpm = 132; k->dlen = TK_DLEN_AUTO; k->swing = 49; k->cr = 1; k->crspan = 1;
     k->root = 7; k->scale = 0;
     k->dch = 10; k->clock = 0; k->evolve = 0; k->mutes = 0; k->trip = 0;
 }

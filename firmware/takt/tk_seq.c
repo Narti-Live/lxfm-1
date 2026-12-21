@@ -94,6 +94,7 @@ typedef struct {
     } gn;
     volatile uint8_t gig_kick_off;                  /* GIG classic breakdown: the kick out (a fill still plays) */
     uint32_t kick_tick;                             /* the tick (+1) a kick last went out on: the bass keeps off it */
+    uint8_t dauto, mauto[TK_NL];                    /* AUTO lengths of the pattern in play (sq_auto_lengths) */
     volatile uint8_t gig_strip;                     /* GIG strip: SQ_STRIP_* parts out for a few bars, the rest as is */
     volatile uint8_t bkill;                         /* ARP held: BASS KILL, the kick and SYN B out (2: let go, back
                                                      * on the next bar's one) */
@@ -109,7 +110,7 @@ static int sq_bass_off_kick(void)
 {
     uint32_t st = sq.pat.style;
     return sq.kick_tick == sq.tick + 1u &&
-           (st == ST_HYPNO || st == ST_PEAK || st == ST_MINIMAL || st == ST_GROOVE || st == ST_DUB);
+           (st == ST_HYPNO || st == ST_PEAK || st == ST_MINIMAL || st == ST_GROOVE || st == ST_DUB || st == ST_HOUSE);
 }
 
 static uint32_t sq_rand(void)
@@ -128,13 +129,25 @@ static uint32_t sq_tick_q8(void)                   /* samples a tick, Q8 */
 }
 
 /* time-ordered insert (stable: same time keeps the order of arrival) */
+static uint32_t sq_rank(uint32_t kind, uint32_t st)
+{
+    if (kind == EV_RT)
+        return 0;
+    if (st == (0x90u | ((sq.k.dch - 1u) & 15u)))
+        return 1;
+    return 2u + (st & 15u);                         /* (then by channel: a channel's messages together, in the order
+                                                     * made: a chord's CC before its notes, a note's off before on) */
+}
 static void sq_push(uint32_t t, uint32_t kind, uint32_t st, uint32_t d1, uint32_t d2)
 {
     uint32_t i;
     if (sq.nev >= SQ_PQ)
         return;
     i = sq.nev++;
-    while (i && (int32_t)(sq.ev[i - 1].t - t) > 0) {
+    /* in time order; at the same instant grouped (the clock first, then the drums' notes, then each channel
+     * together), so running status saves status bytes and a burst on the one is shorter on the line */
+    while (i && ((int32_t)(sq.ev[i - 1].t - t) > 0 ||
+                 (sq.ev[i - 1].t == t && sq_rank(sq.ev[i - 1].kind, sq.ev[i - 1].st) > sq_rank(kind, st)))) {
         sq.ev[i] = sq.ev[i - 1];
         i--;
     }
@@ -154,7 +167,62 @@ static void sq_send(const sq_ev_t *e)
 }
 
 /* ---------------------------------------------------------------- drums */
-static uint32_t sq_dlen(void) { return TK_DLENS[sq.k.dlen < TK_NDLEN ? sq.k.dlen : 1u]; }
+/* AUTO lengths: how long the pattern in play really is. Drums: the shortest of 16 / 32 / 64 steps after which every
+ * track (each with its own loop) repeats exactly; a synth line: its own cycle when it is one (2-16 steps: a 3, 5 or
+ * 7 step motif turns against the bar, true polymeter), else 16 / 32 / 64 the same way. Worked out at every bar,
+ * cheap (a few thousand byte compares) */
+static int sq_deq(const tk_dstep_t *a, const tk_dstep_t *b)
+{
+    return a->vel == b->vel && (!a->vel || (a->prio == b->prio && a->prob == b->prob && a->flag == b->flag));
+}
+static int sq_meq(const tk_mstep_t *a, const tk_mstep_t *b)
+{
+    return a->on == b->on && (!a->on || (a->deg == b->deg && a->prio == b->prio && a->prob == b->prob &&
+                                         a->gate == b->gate && a->acc == b->acc && a->sld == b->sld &&
+                                         a->jmp == b->jmp && a->chord == b->chord));
+}
+static void sq_auto_lengths(void)
+{
+    static const uint8_t DL[2] = {16, 32};
+    uint32_t i, v, s, l, p;
+    sq.dauto = 64;
+    for (i = 0; i < 2u && sq.dauto == 64u; i++) {
+        uint32_t ok = 1;
+        for (v = 0; v < TK_NV && ok; v++) {
+            uint32_t tl = sq.pat.d[v].len ? sq.pat.d[v].len : TK_DMAX;
+            for (s = DL[i]; s < TK_DMAX && ok; s++)
+                ok = sq_deq(&sq.pat.d[v].s[s % tl], &sq.pat.d[v].s[(s - DL[i]) % tl]);
+        }
+        if (ok)
+            sq.dauto = DL[i];
+    }
+    for (l = 0; l < TK_NL; l++) {
+        const tk_mstep_t *M = sq.pat.m[l];
+        sq.mauto[l] = 64;
+        for (p = 2; p <= 32u; p = p < 16u ? p + 1u : p * 2u) {
+            uint32_t ok = 1;
+            for (s = 0; s + p < TK_MMAX && ok; s++)
+                ok = sq_meq(&M[s], &M[s + p]);
+            if (ok) {
+                sq.mauto[l] = (uint8_t)p;
+                break;
+            }
+        }
+        for (s = 0; s < TK_MMAX && !M[s].on; s++)
+            ;
+        if (s == TK_MMAX)
+            sq.mauto[l] = 16;                       /* (an empty line: a bar) */
+    }
+}
+static uint32_t sq_dlen(void)
+{
+    return sq.k.dlen == TK_DLEN_AUTO ? sq.dauto : TK_DLENS[sq.k.dlen < TK_NDLEN ? sq.k.dlen : 1u];
+}
+static uint32_t sq_mlen(uint32_t lane)
+{
+    uint32_t i = sq.k.l[lane].len;
+    return i == TK_MLEN_AUTO ? sq.mauto[lane] : TK_MLENS[i % TK_NMLEN];
+}
 
 /* T-8 SIDECHAIN's channel, 0 when off or when it would land on a channel the synths, the drums or the NTS-1 use */
 static uint32_t sq_sc_on(void)
@@ -172,6 +240,8 @@ static const uint16_t SQ_LATE[TK_NSTYLE] = {
 static uint32_t sq_late_q8(uint32_t v)
 {
     uint32_t mx;
+    if (v == V_CLAP && (sq.pat.style == ST_HOUSE || sq.pat.style == ST_DEEP) && !sq.fill)
+        return (110u + sq_rand() % 111u) << 8;     /* house: the clap laid back 2.5-5 ms behind the kick */
     if (v == V_KICK || v == V_SNARE || v == V_CLAP || sq.fill)
         return 0;
     mx = SQ_LATE[sq.pat.style % TK_NSTYLE] * 441u / 100u;   /* in samples at 44.1 kHz */
@@ -312,7 +382,9 @@ static uint32_t sq_nts_type(const tk_mstep_t *m)
         return CW_DUB;
     if (st == ST_DEEP)
         return CW_MIN9;
-    if (st == ST_HOUSE || st == ST_GROOVE)
+    if (st == ST_HOUSE)                             /* (the pattern's flavour: deep 9ths, the dub chord, else 7ths) */
+        return ((sq.pat.var >> 4) & 3u) == 1u ? CW_MIN9 : ((sq.pat.var >> 4) & 3u) == 2u ? CW_DUB : CW_MIN7;
+    if (st == ST_GROOVE)
         return CW_MIN7;
     for (i = 0; i < 7u; i++)
         mask |= 1u << sc[i];
@@ -404,8 +476,8 @@ static uint32_t sq_cr_span(void) { return 48u << (sq.k.crspan > 2u ? 2u : sq.k.c
 /* 0: SYN A's call, 1: SYN B's answer, 2: no call and response (off, or a synth muted) */
 static uint32_t sq_cr_window(void)
 {
-    if (!sq.k.cr || sq.k.l[0].mute || sq.k.l[1].mute || sq.pat.style == ST_TRIP)
-        return 2u;                                  /* (TRIP: the bass and the chords play together, as a band) */
+    if (!sq.k.cr || sq.k.l[0].mute || sq.k.l[1].mute || sq.pat.style == ST_TRIP || sq.pat.style == ST_HOUSE)
+        return 2u;                                  /* (TRIP, HOUSE: the bass and the chords play together, a band) */
     if (sq.pat.style == ST_HYPNO)                   /* HYPNO: SYN B answers one window in four, the call never stops */
         return (sq.tick / sq_cr_span()) % 4u == 3u ? 1u : 0u;
     return (sq.tick / sq_cr_span()) & 1u;
@@ -444,7 +516,7 @@ static void sq_mel_step(uint32_t lane, uint32_t t, uint32_t div_q8)
 {
     static const uint8_t GATE_PCT[4] = {45, 85, 160, 0};
     const tk_lane_t *L = &sq.k.l[lane];
-    uint32_t len = TK_MLENS[L->len % TK_NMLEN], s = sq.ms[lane] % len;
+    uint32_t len = sq_mlen(lane), s = sq.ms[lane] % len;
     /* (e255 stops at 254: 255 in a step's accent / jump means never, even at full energy) */
     uint32_t e255 = L->energy >= 100u ? 254u : L->energy * 255u / 100u, thr = 25u + L->energy * 230u / 100u;
     const tk_mstep_t *m = &sq.pat.m[lane][s];
@@ -871,6 +943,8 @@ static void sq_block(uint32_t s0, uint32_t n)
                 sq.pat = sq.next;                   /* a dice: at once */
                 sq.next_ready = 0;
             }
+            if (sq.ds % 16u == 0u)
+                sq_auto_lengths();                  /* (the pattern may have changed: dice, recall, EVOLVE) */
             if (sq.k.evolve && sq.ds && sq.ds % 128u == 0u)
                 sq.evolve_req = 1;                  /* every 8 bars */
             sq_drum_step(td, tq * 6u);

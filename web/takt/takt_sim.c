@@ -195,8 +195,8 @@ EXPORT uint32_t sim_knob(uint32_t i)
     const tk_lane_t *F = &sq.k.l[ui.focus];
     switch (i) {
     case 0: return sq.k.denergy; case 1: return sq.k.dprob; case 2: return F->energy; case 3: return F->prob;
-    case 4: return sq.k.bpm; case 5: return F->div; case 6: return TK_MLENS[F->len % TK_NMLEN]; case 7: return sq.k.swing;
-    case 8: return sq.k.dch; case 9: return sq.k.l[0].ch; case 10: return sq.pat.style; case 11: return TK_DLENS[sq.k.dlen];
+    case 4: return sq.k.bpm; case 5: return F->div; case 6: return sq_mlen(ui.focus); case 7: return sq.k.swing;
+    case 8: return sq.k.dch; case 9: return sq.k.l[0].ch; case 10: return sq.pat.style; case 11: return sq_dlen();
     case 12: return sq.k.l[1].ch; case 13: return ui.focus; case 14: return ui.page; case 15: return sq.k.trip;
     case 16: return ui_nts_ch();
     default: return 0;

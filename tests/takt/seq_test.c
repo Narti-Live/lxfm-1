@@ -269,7 +269,8 @@ int main(int argc, char **argv)
             }
             printf("%-8s NEW DRUMS: %u of 30 presses a transcribed groove, %u of its %u grooves heard\n",
                    TK_STYLE_NAME[st2], used[st2], nseen, nfit);
-            CHECK(nseen * 2 >= nfit && nseen >= (nfit < 5u ? nfit - 1u : 5u), "the library of the style comes round");
+            CHECK((st2 == ST_HOUSE || nseen * 2 >= nfit) && nseen >= (nfit < 5u ? nfit - 1u : 5u),
+                  "the library of the style comes round");   /* (HOUSE: its own grammar first, the grids now and then) */
             CHECK(used[st2] >= 8 && used[st2] <= 26, "grooves and generated patterns both come");
         }
         CHECK(rep == 0, "never the same groove twice running");

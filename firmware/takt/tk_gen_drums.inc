@@ -621,6 +621,7 @@ static void kick_rule(tk_pat_t *p)
 #include "tk_gen_hypno.inc"
 #include "tk_gen_groove.inc"
 #include "tk_gen_deep.inc"
+#include "tk_gen_house.inc"
 #include "tk_gen_trip.inc"
 
 static void tk_gen_voice(tk_pat_t *p, uint32_t v, uint32_t seed)
@@ -656,6 +657,17 @@ static void tk_gen_voice(tk_pat_t *p, uint32_t v, uint32_t seed)
         for (c = 0; c < 10u; c++) {
             uint32_t d;
             dp_voice(p, v, &cand);
+            d = trk_dist(&cand, &p->d[v]) + tk_rr(8u);
+            if (!c || d > bd)
+                bd = d, best = cand;
+        }
+        p->d[v] = best;
+        return;
+    }
+    if (st == ST_HOUSE) {                           /* HOUSE: its own grammar, the pattern's flavour kept */
+        for (c = 0; c < 10u; c++) {
+            uint32_t d;
+            hs_voice(p, v, &cand);
             d = trk_dist(&cand, &p->d[v]) + tk_rr(8u);
             if (!c || d > bd)
                 bd = d, best = cand;
@@ -804,6 +816,12 @@ static void drums_once0(tk_pat_t *p, uint32_t seed)
         dp_drums(p);
         return;
     }
+    if (p->style == ST_HOUSE && tk_chance(90)) {    /* HOUSE: its own grammar (tk_gen_house.inc); sometimes a grid */
+        tk_seed(seed ^ 0x484F55u);
+        tk_groove_last = -1;
+        hs_drums(p);
+        return;
+    }
     if (p->style == ST_GROOVE && tk_chance(94)) {   /* GROOVE: its own grammar (tk_gen_groove.inc); sometimes a groove */
         tk_seed(seed ^ 0x4752u);
         tk_groove_last = -1;
@@ -929,11 +947,13 @@ static void tk_gen_drums(tk_pat_t *p, uint32_t seed)
     uint8_t s_ri = lib_ri, b_ri = lib_ri;
     int s_trio = lib_trio_last, b_trio = lib_trio_last, b_last = tk_groove_last, s_last = tk_groove_last;
     uint8_t b_flav = dp_flav;                       /* DEEP: the flavour of the take kept */
-    uint8_t b_tflav = tr_flav;
+    uint8_t b_tflav = tr_flav, b_hflav = hs_flav;
     if (p->style == ST_DEEP)
         dp_plan = dp_choose(dp_flav);               /* one flavour for all the takes of this press */
     if (p->style == ST_TRIP)
         tr_plan = tr_choose(tr_flav);
+    if (p->style == ST_HOUSE)
+        hs_plan = hs_choose(hs_flav);
     for (h = 0; h < 4u; h++)
         s_recent[h] = b_recent[h] = lib_recent[h];
     dfp_of(p, &cur);
@@ -953,7 +973,8 @@ static void tk_gen_drums(tk_pat_t *p, uint32_t seed)
         }
         if (bone)                                   /* a backbone heard before in the set: only if nothing else */
             m /= 3u;
-        if (tk_groove_last >= 0 && m >= 40u)        /* the transcribed grooves first, when they are new enough */
+        if (tk_groove_last >= 0 && m >= 40u && p->style != ST_HOUSE)   /* the transcribed grooves first, when they
+                                                                         * are new enough (HOUSE: its own grammar) */
             m += 20u;
         if (!c || m > best) {
             best = m;
@@ -963,12 +984,15 @@ static void tk_gen_drums(tk_pat_t *p, uint32_t seed)
             b_ri = lib_ri, b_trio = lib_trio_last, b_last = tk_groove_last;
             b_flav = dp_flav;
             b_tflav = tr_flav;
+            b_hflav = hs_flav;
         }
     }
     dp_flav = b_flav;
     dp_plan = 0xFF;
     tr_flav = b_tflav;
     tr_plan = 0xFF;
+    hs_flav = b_hflav;
+    hs_plan = 0xFF;
     for (h = 0; h < 4u; h++)
         lib_recent[h] = b_recent[h];
     lib_ri = b_ri, lib_trio_last = b_trio, tk_groove_last = b_last;

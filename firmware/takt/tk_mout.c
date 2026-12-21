@@ -32,6 +32,9 @@
 #define MO_ON 256                                   /* the current level, Q8 */
 #define MO_BAL 64                                   /* the payback level, Q8 below zero (a quarter) */
 #define MO_USPQ8 11u                                /* Q8 samples a microsecond (44100 * 256 / 1e6 = 11.3) */
+#define MO_NSTEP 28                                 /* BURST BALANCE: the no-current level steps, Q8 below zero */
+#define MO_BREATH 6000                              /* charge still owed (Q8 x samples) that asks for a breath */
+#define MO_NMAX 3u                                  /* ... up to 3 steps (-84, a third of the current: the swing stays inside the DAC) */
 
 typedef struct {
     uint32_t t[MO_BQ];                              /* earliest start, Q8 samples */
@@ -52,6 +55,8 @@ typedef struct {
     uint8_t phones;                                 /* 1: draw on the headphone jack */
     uint8_t usb;                                    /* 1: mirror on USB MIDI */
     uint32_t sent, drops, peak_q;                   /* stats: bytes drawn, bytes dropped (full queue), queue max */
+    uint8_t neg;                                    /* the no-current level of the byte drawing, in MO_NSTEPs */
+    int32_t tau[MO_NMAX + 1u];                      /* per level: how far a step's half-current crossing moves, Q8 */
 } mo_t;
 static mo_t mo;
 
@@ -77,6 +82,15 @@ static void mo_init(void)
     for (i = 0; i < sizeof mo; i++)
         p[i] = 0;
     mo_level(100);
+    /* a step from -n to the current crosses half the current past its middle: find how far, on the kernel */
+    for (i = 0; i <= MO_NMAX; i++) {
+        uint32_t n = i * MO_NSTEP, x = 0;
+        int32_t want = (int32_t)(((uint32_t)(MO_ON / 2 + n) << 14) / (MO_ON + n));   /* fraction of the step, Q14 */
+        x = TK_KL << 8;                             /* (from the middle: the kernel rings below zero early on) */
+        while (x + 1u < TK_KN && TK_KERN[x] < want)
+            x++;
+        mo.tau[i] = (int32_t)x - (int32_t)(TK_KL << 8);
+    }
     mo.phones = 1;
     mo.usb = 1;
 }
@@ -135,15 +149,28 @@ static void mo_edge(uint32_t t_q8, int32_t level)
     mo.cur = level;
 }
 
-/* the next queued byte onto the line as edges: start (current), 8 data bits LSB first (0 = current), stop */
+/* the next queued byte onto the line as edges: start (current), 8 data bits LSB first (0 = current), stop.
+ * BURST BALANCE: back-to-back bytes give the coupling capacitor no idle time to pay back, so within a burst the
+ * no-current bits sit a little below zero (the receiver's LED sees nothing either way: its reverse diode takes it),
+ * as low as the charge still owed asks, in MO_NSTEP steps, set before the byte's start bit. Each edge moves by the
+ * level's tau so it still crosses half the current on time, as a step from zero would. */
 static void mo_serialize(uint32_t start_q8, uint32_t b)
 {
-    uint32_t k;
+    uint32_t k, n = mo.charge > 0 ? (uint32_t)mo.charge / (8u * MO_NSTEP) : 0u;
+    int32_t tau, off;
+    if (n > MO_NMAX)
+        n = MO_NMAX;
+    off = -(int32_t)(n * MO_NSTEP);
+    if (mo.cur != off)                              /* the level moves while the line still idles: half a bit ahead */
+        mo_edge(start_q8 - (MO_BITQ16 >> 9), off);
+    mo.neg = (uint8_t)n;
+    tau = mo.tau[n];
     for (k = 0; k < 10u; k++) {
         uint32_t t = start_q8 + ((k * MO_BITQ16 + 128u) >> 8);
-        int32_t lv = (k == 0u || (k < 9u && !((b >> (k - 1u)) & 1u))) ? MO_ON : 0;
+        int32_t lv = (k == 0u || (k < 9u && !((b >> (k - 1u)) & 1u))) ? MO_ON : off;
         if (lv != mo.cur)
-            t += (uint32_t)(lv > mo.cur ? mo.trim : -mo.trim);   /* EDGE: rises later, falls earlier (+) */
+            t += (uint32_t)(lv > mo.cur ? mo.trim - tau : tau - mo.trim);   /* EDGE: rises later, falls earlier
+                                                                             * (+); tau: the level's own shift */
         mo_edge(t, lv);
     }
     mo.free_q8 = start_q8 + ((10u * MO_BITQ16 + 128u) >> 8);
@@ -161,8 +188,14 @@ static void mo_render(int32_t *out, uint32_t n, uint32_t s0)
         /* bytes whose first edge comes within the kernel's reach become edges (room for 10 more) */
         while (mo.r != mo.w && mo.ew - mo.er <= MO_TQ - 12u) {
             uint32_t st = mo.t[mo.r % MO_BQ];
-            if ((int32_t)(mo.free_q8 - st) > 0)
+            if ((int32_t)(mo.free_q8 - st) > 0) {
                 st = mo.free_q8;
+                /* a long burst at the lowest level and still owing: a breath (two bit times at that level) every
+                 * byte, so the capacitor never drifts past what the receiver forgives. Only in bursts no real set
+                 * makes (a few dozen bytes back to back); the bytes keep their order */
+                if (mo.neg >= MO_NMAX && mo.charge > (int32_t)MO_BREATH)
+                    st += (2u * MO_BITQ16) >> 8;
+            }
             if ((int32_t)(st - s) > (int32_t)((TK_KL + 2u) << 8))
                 break;
             if ((int32_t)(st - ahead) < 0)          /* late (queued for a time already drawn): as soon as its */
@@ -174,7 +207,7 @@ static void mo_render(int32_t *out, uint32_t n, uint32_t s0)
          * paid, then back to 0. A queued byte always starts MO_LAT after its time, past these edges */
         if (mo.ew - mo.er < MO_TQ - 2u && (int32_t)(mo.free_q8 - ahead) <= 0 &&
             (mo.r == mo.w || (int32_t)(mo.t[mo.r % MO_BQ] - ahead) > (int32_t)(4u << 8))) {
-            if (mo.cur == 0 && mo.charge > (MO_ON << 2))
+            if (mo.cur >= 0 && mo.charge > (MO_ON << 2))
                 mo_edge(ahead, -MO_BAL);
             else if (mo.cur < 0 && mo.charge <= 0)
                 mo_edge(ahead, 0);

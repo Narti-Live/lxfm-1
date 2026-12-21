@@ -138,7 +138,7 @@ int main(void)
                ob / 8.0, db / 8.0, oa / 8.0, da / 8.0, oh / 8.0, dh / 8.0);
         {   /* (techno: the bass rolls between the kicks, kick - bass - bass - bass: 12 of 16 at most) */
             uint32_t st = STYLES[i], off_kick = st == ST_HYPNO || st == ST_PEAK || st == ST_MINIMAL || st == ST_GROOVE ||
-                                                st == ST_DUB;
+                                                st == ST_DUB || st == ST_HOUSE;
             CHECK(db >= 8u * (off_kick ? 11u : 12u), "%s: the T-8 rolls (%u notes in 8 bars)", TK_STYLE_NAME[st], db);
         }
         CHECK(db > ob, "%s: more bass than without", TK_STYLE_NAME[STYLES[i]]);

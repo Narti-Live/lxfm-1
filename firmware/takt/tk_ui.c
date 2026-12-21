@@ -127,10 +127,14 @@ static struct { uint8_t ok, dlen, mlen[TK_NL]; } ui_pre_trip;
 static void ui_trip_lengths(void)
 {
     uint32_t L = ui.cur.d[V_KICK].len == 32u ? 32u : 64u;
+    uint32_t l;
     if (ui.cur.style != ST_TRIP)
         return;
-    sq.k.dlen = 3;                                  /* 64: every track's own loop plays whole */
-    sq.k.l[0].len = sq.k.l[1].len = (uint8_t)(L == 32u ? 9u : 10u);   /* TK_MLENS: 32 / 64 */
+    if (sq.k.dlen != TK_DLEN_AUTO)                  /* (AUTO already plays the pattern's own loop) */
+        sq.k.dlen = 3;                              /* 64: every track's own loop plays whole */
+    for (l = 0; l < TK_NL; l++)
+        if (sq.k.l[l].len != TK_MLEN_AUTO)
+            sq.k.l[l].len = (uint8_t)(L == 32u ? 9u : 10u);   /* TK_MLENS: 32 / 64 */
 }
 /* The tempo is the player's alone (master BPM): no style changes it. The style's pop-up only suggests one. */
 static void ui_trip_enter_leave(uint32_t from, uint32_t to)
@@ -167,6 +171,8 @@ static void ui_dice_drums(void)
     ui_trip_lengths();
     if (ui.cur.style == ST_TRIP)
         ui_say(TR_FLAVOUR[tr_flav % TF_N], 0);      /* TRIP: which way this pattern leans */
+    else if (ui.cur.style == ST_HOUSE && tk_groove_last < 0)
+        ui_say(HS_FLAVOUR[hs_flav_of(&ui.cur)], 0);   /* HOUSE: which way this pattern leans */
     else if (ui.cur.style == ST_DEEP && tk_groove_last < 0)
         ui_say(DP_FLAVOUR[dp_flav % DF_N], 0);      /* DEEP: which way this pattern leans */
     else if (tk_groove_last >= 0)
@@ -178,8 +184,8 @@ static void ui_dice_melody(void)
 {
     ui_push_undo();
     tk_gen_melody(&ui.cur, ui.focus, ui_newseed());
-    if (ui.cur.style == ST_TRIP && ui.focus == 0u)
-        tk_gen_melody(&ui.cur, 1, ui_newseed());   /* TRIP: a new progression, so the bass follows it */
+    if ((ui.cur.style == ST_TRIP || ui.cur.style == ST_HOUSE) && ui.focus == 0u)
+        tk_gen_melody(&ui.cur, 1, ui_newseed());   /* TRIP, HOUSE: a new progression, so the bass follows it */
     ui_commit(1);
     gr.synth_ms = gig_now_ms();
     ui_say("NEW ", ui.focus ? "SYN B LINE" : "SYN A LINE");
@@ -722,7 +728,7 @@ static const g_row_t G_ROW[G_N] = {
     {"KEY", GS_SOUND, "THE ROOT NOTE OF", "BOTH SYNTHS"},
     {"SCALE", GS_SOUND, "THE NOTES THE", "SYNTHS USE"},
     {"SWING", GS_SOUND, "AUTO: THE STYLE'S OWN", "50: STRAIGHT"},
-    {"DRUM LOOP", GS_SOUND, "STEPS BEFORE THE DRUM", "PATTERN REPEATS"},
+    {"DRUM LOOP", GS_SOUND, "STEPS BEFORE THE DRUMS REPEAT", "AUTO: AS LONG AS THE PATTERN"},
     {"CALL + RESPONSE", GS_SYN, "HOW SYN A AND SYN B", "ANSWER EACH OTHER"},
     {"CALL LENGTH", GS_SYN, "HOW LONG ONE", "SYNTH TALKS"},
     {"SYN A CHANNEL", GS_SYN, "MIDI CHANNEL OF", "SYN A (NYX: 1)"},
@@ -828,7 +834,13 @@ static void ui_glo_value(uint32_t row, char *b)
     case G_SCALE: str_cpy(b, TK_SCALE_NAME[sq.k.scale % TK_NSCALE], 14); break;
     case G_CR: str_cpy(b, TK_CR_NAME[sq.k.cr % 3u], 16); break;
     case G_CRSPAN: str_cpy(b, TK_CRSPAN_NAME[sq.k.crspan % 3u], 16); break;
-    case G_DSTEPS: fmt_int(b, TK_DLENS[sq.k.dlen]); break;
+    case G_DSTEPS:
+        if (sq.k.dlen == TK_DLEN_AUTO) {
+            str_cpy(b, "AUTO ", 8);
+            fmt_int(b + 5, (int32_t)sq_dlen());
+        } else
+            fmt_int(b, TK_DLENS[sq.k.dlen]);
+        break;
     case G_SWING:
         if (sq.k.swing < 50u) {
             str_cpy(b, "AUTO ", 6);
@@ -971,7 +983,7 @@ static void ui_glo_change(uint32_t row, int32_t d)
     }
     case G_ROOT: sq.k.root = (uint8_t)((sq.k.root + 12 + d % 12) % 12); break;
     case G_SCALE: sq.k.scale = (uint8_t)ui_clampi(sq.k.scale + d, 0, TK_NSCALE - 1); break;
-    case G_DSTEPS: sq.k.dlen = (uint8_t)ui_clampi(sq.k.dlen + d, 0, TK_NDLEN - 1); break;
+    case G_DSTEPS: sq.k.dlen = (uint8_t)ui_clampi(sq.k.dlen + d, 0, TK_DLEN_AUTO); break;
     case G_SWING: sq.k.swing = (uint8_t)ui_clampi(sq.k.swing + d, 49, 75); break;   /* 49: AUTO */
     case G_CR: sq.k.cr = (uint8_t)ui_clampi(sq.k.cr + d, 0, 2); break;
     case G_CRSPAN: sq.k.crspan = (uint8_t)ui_clampi(sq.k.crspan + d, 0, 2); break;
@@ -1102,8 +1114,8 @@ static void gig_new_synth(void)
 {
     ui_push_undo();
     tk_gen_melody(&ui.cur, gr.next_lane, ui_newseed());
-    if (ui.cur.style == ST_TRIP && gr.next_lane == 0u)
-        tk_gen_melody(&ui.cur, 1, ui_newseed());   /* TRIP: the bass follows the new progression */
+    if ((ui.cur.style == ST_TRIP || ui.cur.style == ST_HOUSE) && gr.next_lane == 0u)
+        tk_gen_melody(&ui.cur, 1, ui_newseed());   /* TRIP, HOUSE: the bass follows the new progression */
     ui_commit(2);
     gr.next_lane ^= 1u;
     gr.synth_ms = gig_now_ms();
@@ -1404,8 +1416,12 @@ static void ui_input(void)
         d = plat_enc(ME_ALGO);
         if (d) {
             char b[8];
-            L->len = (uint8_t)ui_clampi((int32_t)L->len + d, 0, TK_NMLEN - 1);
-            fmt_int(b, TK_MLENS[L->len]);
+            L->len = (uint8_t)ui_clampi((int32_t)L->len + d, 0, TK_MLEN_AUTO);   /* (past 64: AUTO) */
+            if (L->len == TK_MLEN_AUTO) {
+                str_cpy(b, "AUTO ", 8);
+                fmt_int(b + 5, (int32_t)sq_mlen(ui.focus));
+            } else
+                fmt_int(b, TK_MLENS[L->len]);
             ui_say(ui.focus ? "B STEPS " : "A STEPS ", b);
         }
     }
@@ -1829,7 +1845,9 @@ static void ui_main_header(int32_t oy)
  * is soft, an outlined one waits for more energy, a dash is an empty step; the playing step's column is lit */
 static void ui_main_grid(int32_t oy)
 {
-    uint32_t v, s, dl = TK_DLENS[sq.k.dlen], pages = dl > 16u ? dl / 16u : 1u, cols = dl > 16u ? 16u : dl;
+    if (!sq.playing)
+        sq_auto_lengths();                          /* (stopped: AUTO shows the pattern in hand) */
+    uint32_t v, s, dl = sq_dlen(), pages = dl > 16u ? dl / 16u : 1u, cols = dl > 16u ? 16u : dl;
     uint32_t cw = 236u / cols, bw = cw > 4u ? cw - 3u : cw, here = sq.ds ? (sq.ds - 1u) % dl : 0u;
     uint32_t page = sq.playing ? here / 16u : 0u;   /* longer than a bar: the bar playing, as a page of 16 */
     uint32_t kthr = sq.k.denergy >= 50u ? 255u : sq.k.denergy * 255u / 50u, thr = 25u + sq.k.denergy * 230u / 100u;
@@ -1875,7 +1893,7 @@ static void ui_main_grid(int32_t oy)
 static void ui_main_lane(uint32_t l, int32_t y, int32_t h)
 {
     const tk_lane_t *L = &sq.k.l[l];
-    uint32_t len = TK_MLENS[L->len % TK_NMLEN], s, cols = len > 16u ? 16u : len, cw = 216u / cols;
+    uint32_t len = sq_mlen(l), s, cols = len > 16u ? 16u : len, cw = 216u / cols;
     uint32_t page = len > 16u && sq.playing ? sq.pos_m[l] / 16u : 0u;   /* longer than a bar: the bar playing */
     uint32_t e255 = L->energy * 255u / 100u, thr = 25u + L->energy * 230u / 100u;
     int foc = ui.focus == l;
