@@ -70,6 +70,7 @@ typedef struct {
     uint32_t flash_ms;
     /* SYNTH MOVES and the GIG safety (saved in the flags byte) */
     uint8_t nyxf;                                   /* NYX FILTER: CC 1 moves the Nyx's filter (MOD -> CUT) */
+    uint8_t ntsmv;                                  /* NTS-1 MOVES: CC 54 + 43 move the NTS-1's SHAPE and CUTOFF */
     uint8_t acid;                                   /* ACID MOVES: in a GIG, SYN B's accents and slides follow the set */
     uint8_t hstop;                                  /* HOLD TO STOP: 0 in a GIG, 1 always, 2 off */
     uint8_t sguard;                                 /* STYLE KEYS: 0 twice in a GIG, 1 once */
@@ -188,7 +189,10 @@ static void ui_dice_melody(void)
         tk_gen_melody(&ui.cur, 1, ui_newseed());   /* TRIP, HOUSE: a new progression, so the bass follows it */
     ui_commit(1);
     gr.synth_ms = gig_now_ms();
-    ui_say("NEW ", ui.focus ? "SYN B LINE" : "SYN A LINE");
+    if (!ui.focus && tk_cell_of(&ui.cur))
+        ui_say("CELL: ", TK_CELL_NAME[(ui.cur.var >> 4) - 1u]);   /* techno: the few pitches both lines play */
+    else
+        ui_say("NEW ", ui.focus ? "SYN B LINE" : "SYN A LINE");
 }
 static void ui_style(uint32_t st)
 {
@@ -254,7 +258,7 @@ static union {
 } ui_sv TK_BIG;
 #define TK_SAVE_MAGIC 0x54414B54u
 /* the saved flags byte (0 = every default): bit 0 SYN A one note, 1 SYN B two notes, 2 NYX FILTER, 3 ACID MOVES,
- * 4-5 HOLD TO STOP (0 in a GIG, 1 always, 2 off), 6 STYLE KEYS once */
+ * 4-5 HOLD TO STOP (0 in a GIG, 1 always, 2 off), 6 STYLE KEYS once, 7 NTS-1 MOVES off */
 static void ui_syn_flags(uint8_t f)
 {
     sq.voices[0] = (f & 1u) ? 1u : 2u;
@@ -263,11 +267,12 @@ static void ui_syn_flags(uint8_t f)
     ui.acid = (uint8_t)((f >> 3) & 1u);
     ui.hstop = (uint8_t)((f >> 4) & 3u) > 2u ? 0u : (uint8_t)((f >> 4) & 3u);
     ui.sguard = (uint8_t)((f >> 6) & 1u);
+    ui.ntsmv = (uint8_t)!((f >> 7) & 1u);
 }
 static uint8_t ui_flags(void)
 {
     return (uint8_t)((sq.voices[0] < 2u ? 1u : 0u) | (sq.voices[1] >= 2u ? 2u : 0u) | (ui.nyxf ? 4u : 0u) |
-                     (ui.acid ? 8u : 0u) | ((ui.hstop & 3u) << 4) | (ui.sguard ? 64u : 0u));
+                     (ui.acid ? 8u : 0u) | ((ui.hstop & 3u) << 4) | (ui.sguard ? 64u : 0u) | (ui.ntsmv ? 0u : 128u));
 }
 static int ui_save(void)
 {
@@ -695,7 +700,7 @@ enum { G_GIG, G_GLEN, G_GBPM0, G_GBPM1, G_GE0, G_GE1, G_GE2, G_GPEAK, G_GPHR, G_
        G_GFILL, G_GDROP, G_GEVO, G_GFOL, G_GEND, G_GHAND, G_GSTOP, G_GSTYLE,
        G_STYLE, G_ROOT, G_SCALE, G_SWING, G_DSTEPS,
        G_CR, G_CRSPAN, G_ACH, G_AOCT, G_AVOX, G_BCH, G_BOCT, G_BVOX, G_NTS, G_NTSOCT, G_T8SC,
-       G_NYXF, G_NYXR, G_ACID,
+       G_NYXF, G_NYXR, G_ACID, G_NTSMV,
        G_DCH, G_OUT, G_CLOCK, G_POL, G_LEVEL, G_EDGE,
        G_SC, G_TEST, G_LEARN, G_SLEARN, G_A4, G_SCREEN, G_N };
 enum { GS_GIG, GS_SOUND, GS_SYN, GS_MOVES, GS_MIDI, GS_CHECK, GS_N };
@@ -743,6 +748,7 @@ static const g_row_t G_ROW[G_N] = {
     {"NYX FILTER", GS_MOVES, "PATCH NYX MOD TO CUT:", "TAKT MOVES ITS FILTER"},
     {"FILTER RANGE", GS_MOVES, "HOW FAR TAKT OPENS IT", "OVER YOUR CUTOFF KNOB"},
     {"ACID MOVES", GS_MOVES, "GIG: T-8 ACCENTS + SLIDES", "FOLLOW THE SET; RIDE CUTOFF"},
+    {"NTS-1 MOVES", GS_MOVES, "TAKT TURNS THE NTS-1'S", "SHAPE + CUTOFF, SLOWLY"},
     {"DRUM CHANNEL", GS_MIDI, "MIDI CHANNEL OF", "THE DRM1 (10)"},
     {"MIDI OUT", GS_MIDI, "HEADPHONE JACK + USB,", "OR USB ONLY"},
     {"CLOCK OUT", GS_MIDI, "CLOCK ONLY: TEMPO, NO", "START (T-8 DELAY SYNC)"},
@@ -862,6 +868,7 @@ static void ui_glo_value(uint32_t row, char *b)
         str_cpy(b + str_len(b), " %", 3);
         break;
     case G_ACID: str_cpy(b, ui.acid ? "IN A GIG" : "OFF", 16); break;
+    case G_NTSMV: ui_onoff(b, ui.ntsmv); break;
     case G_BVOX: fmt_int(b, sq.voices[1]); break;
     case G_NTS:                                     /* "OFF", "CH 3", "CH 1 TAKEN" (another synth or the drums) */
         if (!ui_nts_ch()) {
@@ -1001,6 +1008,7 @@ static void ui_glo_change(uint32_t row, int32_t d)
         break;
     case G_NYXR: ui.gig.spare[0] = ui_step8(ui_nyx_range(), d * 5, 10, 100); break;
     case G_ACID: ui.acid = ui_step8(ui.acid, d, 0, 1); break;
+    case G_NTSMV: ui.ntsmv = ui_step8(ui.ntsmv, d, 0, 1); break;
     case G_BVOX: sq.voices[1] = ui_step8(sq.voices[1], d, 1, 2); break;
     case G_NTS: {                                   /* OFF, CH 1..16: a channel another synth or the drums use is
                                                      * skipped */
@@ -1281,6 +1289,7 @@ static void ui_moves_poll(void)
     uint32_t lvl, st = gr.live ? gr.state : GS_OFF, acc = 0, sld = 0;
     int32_t breath = 0;
     sq.cc1_on = ui.nyxf;
+    sq.ntsmv_on = ui.ntsmv;
     sq.nts_ch = (uint8_t)ui_nts_ch();              /* (the GIG rules can be loaded or reset anywhere) */
     sq.nts_oct = (int8_t)ui_nts_oct();
     lvl = sq.k.l[0].energy;

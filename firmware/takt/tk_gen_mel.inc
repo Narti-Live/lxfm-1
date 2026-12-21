@@ -710,6 +710,14 @@ static void hs_bass(tk_mstep_t *M, const tk_pat_t *p)
         break;
     }
     }
+    for (s = 0; s < 16u; s++)                       /* a round house bass, not an acid line: the glides written
+                                                     * above stay, no others; accents only now and then */
+        if (T[s].on) {
+            if (T[s].sld > 100u)
+                T[s].sld = 255u;
+            if (T[s].acc != 255u && T[s].acc != 50u)
+                T[s].acc = (uint8_t)(140u + tk_rr(115u));
+        }
     hs_lay(M, T, p);
 }
 
@@ -888,6 +896,43 @@ static uint32_t mfp_dist(const uint8_t *a, const uint8_t *b)
         d += a[s] != b[s] ? ((!a[s]) != (!b[s]) ? 2u : 1u) : 0u;
     return d;
 }
+/* SPACE (Berghain, Tresor): the tension comes from rhythm and sound, not from a busy line or an acid squelch.
+ *   SYN B (the T-8) is a dark bass: an accent only now and then (more of them as the energy rises), a slide only
+ *   near full energy;
+ *   SYN A plays at most 3 core hits a bar; the rest of its line waits for the energy (65-95 %), and a third of the
+ *   time the line is one hit in two bars, an event, not a riff */
+static void mel_space(tk_mstep_t *M, uint32_t lane, uint32_t style)
+{
+    uint32_t s, b, n;
+    if (lane) {
+        for (s = 0; s < TK_MMAX; s++)
+            if (M[s].on) {
+                if (M[s].acc < 255u)
+                    M[s].acc = (uint8_t)(130u + tk_rr(125u));   /* (accents from about half the energy) */
+                M[s].sld = (uint8_t)(style == ST_DUB ? 255u : 215u + tk_rr(40u));
+            }
+        return;
+    }
+    if (style != ST_DUB && tk_chance(33)) {         /* an event: the line's first hit, once in two bars */
+        tk_mstep_t first = {0};
+        for (s = 0; s < TK_MMAX && !M[s].on; s++)
+            ;
+        if (s < TK_MMAX)
+            first = M[s];
+        for (s = 0; s < TK_MMAX; s++)
+            M[s].on = 0;
+        if (first.on) {
+            uint32_t at = tk_pick((const uint8_t[]){2, 3, 6, 10}, 4u);
+            first.prio = 0, first.gate = (uint8_t)(first.gate < 2u ? 2u : first.gate);
+            M[at] = first, M[32u + at] = first;
+        }
+        return;
+    }
+    for (b = 0; b < 4u; b++)
+        for (s = b * 16u, n = 0; s < b * 16u + 16u; s++)
+            if (M[s].on && M[s].prio < 160u && ++n > 3u)
+                M[s].prio = (uint8_t)(160u + tk_rr(80u));   /* (the rest of the line comes in from 65 %) */
+}
 static void mel_lock(tk_mstep_t *best, uint32_t style)
 {
     uint32_t s;
@@ -922,6 +967,24 @@ static void tk_gen_melody(tk_pat_t *p, uint32_t lane, uint32_t seed)
         tk_seed(seed ^ 0x484F5553u);
         p->var = (uint8_t)((p->var & 0xF0u) | hs_pick_prog(hs_flav_of(p), p->var & 15u));
     }
+    if (tk_cell_style(p->style) && lane == 0u) {   /* techno: a new SYN A line chooses its pitches: the scale, or a
+                                                     * cell (both lines play it) */
+        static const uint8_t PCT[TK_NSTYLE] = {55, 45, 25, 60, 0, 0, 0, 35, 0, 0};
+        static const uint8_t W[TK_NSTYLE][TK_NCELL] = {   /* each style's cells: weights */
+            {1, 2, 4, 4, 2, 3, 2, 2}, {2, 1, 3, 4, 3, 1, 4, 1}, {2, 5, 1, 0, 0, 3, 0, 1}, {4, 4, 3, 3, 1, 1, 1, 1},
+            {0}, {0}, {0}, {1, 4, 2, 0, 0, 3, 0, 3}, {0}, {0}};
+        uint32_t c = 0, i, tot = 0, r;
+        tk_seed(seed ^ 0x43454C4Cu);
+        if (tk_chance(PCT[p->style])) {
+            for (i = 0; i < TK_NCELL; i++)
+                tot += W[p->style][i];
+            r = tk_rr(tot);
+            for (i = 0; i < TK_NCELL && r >= W[p->style][i]; i++)
+                r -= W[p->style][i];
+            c = i + 1u;
+        }
+        p->var = (uint8_t)((p->var & 15u) | (c << 4));
+    }
     if (p->style == ST_TRIP && lane == 0u) {        /* a new Nyx line brings a new progression (the bass follows it) */
         uint32_t pr;
         tk_seed(seed ^ 0x54524950u);
@@ -946,6 +1009,8 @@ static void tk_gen_melody(tk_pat_t *p, uint32_t lane, uint32_t seed)
             for (s = 0; s < TK_MMAX; s++)
                 if (p->m[1][s].on && p->m[1][s].deg >= 7u)
                     p->m[1][s].deg = (uint8_t)(p->m[1][s].deg - 7u);
+        if (tk_hypnotic_style(p->style) || p->style == ST_GROOVE)
+            mel_space(p->m[lane], lane, p->style);
         mel_lock(p->m[lane], p->style);
         mfp_of(p->m[lane], f);
         m = mfp_dist(f, cur);

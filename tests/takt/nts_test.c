@@ -23,6 +23,7 @@ static uint32_t fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL: " __VA_ARGS__); printf("\n"); } } while (0)
 
 /* what reached the NTS-1's channel */
+static uint32_t n_moves, n_jump, last_sh = 255;
 static uint32_t n_on, n_cc, n_cc_bad, n_cc_late, n_overlap, n_other, sounding, root_off_ok, root_off_n, a_chords;
 static uint32_t alt = 255u, alt_wrong, cc_gap_max, last_cc_ds;
 static uint32_t types[CW_NCH];
@@ -54,6 +55,12 @@ static void scan(uint32_t ch)
                     if (d2 == TK_CW_CC(k))
                         ok = 1, types[k]++;
                 n_cc_bad += !ok;
+            } else if (d1 == 54u || d1 == 43u) {    /* NTS-1 MOVES: SHAPE, CUTOFF, a step at a time */
+                n_moves++;
+                if (d1 == 54u && last_sh < 128u && (d2 > last_sh + 1u || d2 + 1u < last_sh))
+                    n_jump++;
+                if (d1 == 54u)
+                    last_sh = d2;
             } else if (d1 != 123u)
                 n_other++;
         } else if (ty == 0x90u && d2) {
@@ -152,6 +159,7 @@ int main(void)
                         m.on = 1, m.deg = (uint8_t)i, m.chord = HINTS[k];
                         sq.k.scale = (uint8_t)s;
                         sq.pat.style = (uint8_t)st;
+                        sq.pat.var = 0;                 /* (the scale; the pitch cells are checked below) */
                         ty = sq_nts_type(&m);
                         tot++;
                         seen[ty]++;
@@ -180,6 +188,24 @@ int main(void)
         printf("\n");
         CHECK(root_only * 5u < tot, "the root alone only on the exotic scales' odd degrees (%u of %u)", root_only, tot);
         sq.k.scale = 0;
+    }
+
+    /* 2b. a pitch cell: the NTS-1 holds the bare tone (an open fifth on ROOT + FIFTH), never a scale chord */
+    {
+        static const uint8_t CS[] = {ST_HYPNO, ST_PEAK, ST_MINIMAL, ST_GROOVE};
+        uint32_t c, d;
+        for (k = 0; k < sizeof CS; k++)
+            for (c = 1; c <= TK_NCELL; c++)
+                for (d = 0; d < 7u; d++) {
+                    tk_mstep_t m = {0};
+                    uint32_t ty;
+                    m.on = 1, m.deg = (uint8_t)d, m.chord = 2;
+                    sq.pat.style = CS[k], sq.pat.var = (uint8_t)(c << 4);
+                    ty = sq_nts_type(&m);
+                    CHECK(ty == (c == 2u ? CW_FIFTH : CW_ROOT), "cell %s: %s on the NTS-1", TK_CELL_NAME[c - 1u],
+                          TK_CW_NAME[ty % CW_NCH]);
+                }
+        sq.pat.var = 0;
     }
 
     /* 3. OFF by default: nothing on channel 3 */
@@ -236,6 +262,8 @@ int main(void)
         CHECK(alt_wrong == 0u, "the NTS-1's ALT holds the right chord at every root (%u wrong)", alt_wrong);
         CHECK(n_cc < n_on, "CC 55 only when the chord changes (%u CC for %u chords)", n_cc, n_on);
         CHECK(n_cc_bad == 0u && n_other == 0u, "only CC 55 values TAKT knows (%u bad, %u other)", n_cc_bad, n_other);
+        CHECK(n_moves > 0u && n_jump == 0u, "NTS-1 MOVES: SHAPE glides a step at a time (%u moves, %u jumps)", n_moves,
+              n_jump);
         CHECK(n_overlap == 0u, "one note at a time (%u overlaps)", n_overlap);
         CHECK(root_off_ok == root_off_n && root_off_n > 0u, "octave %+d from SYN A (%u of %u)", OCTS[k], root_off_ok,
               root_off_n);

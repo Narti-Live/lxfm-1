@@ -119,6 +119,33 @@ static const uint8_t TK_SCALES[TK_NSCALE][7] = {
     {0, 2, 3, 5, 7, 9, 11}, {0, 3, 3, 5, 7, 7, 10}, {0, 1, 3, 5, 6, 8, 10}, {0, 1, 4, 5, 7, 8, 10},
     {0, 2, 3, 6, 7, 8, 11}, {0, 1, 1, 5, 7, 8, 8}, {0, 1, 4, 5, 7, 8, 11}, {0, 2, 4, 5, 7, 9, 11},
     {0, 2, 4, 5, 7, 9, 10}, {0, 2, 4, 6, 7, 9, 11}, {0, 2, 4, 4, 7, 9, 9}};
+/* PITCH CELLS: the techno styles' lines often leave the scale for a few pitches (one to four), dissonant ones among
+ * them (the minor 2nd, the tritone, the flat 9th), and let the sound carry the track: groove, space and movement in
+ * place of a tune (Sleeparchive's single tones, Basic Channel's two-note sub, Rrose's overtones). Each maps a line's
+ * scale degrees 0..6 onto the cell's pitches (semitones over the root); the pattern keeps its cell in var's high
+ * nibble (1..TK_NCELL, 0 = the scale) */
+#define TK_NCELL 8u
+static const uint8_t TK_CELLS[TK_NCELL][7] = {
+    {0, 0, 0, 0, 0, 0, 0},      /* ONE TONE: the pitch never moves, the filter and the accents do */
+    {0, 0, 0, 7, 7, 7, 7},      /* ROOT + FIFTH: the dub techno sub */
+    {0, 1, 1, 7, 7, 1, 7},      /* FLAT 2: root, minor 2nd, fifth */
+    {0, 1, 1, 6, 6, 1, 6},      /* TRITONE: root, minor 2nd, tritone */
+    {0, 3, 3, 6, 6, 3, 6},      /* DIMINISHED: root, minor 3rd, tritone */
+    {0, 1, 1, 10, 10, 1, 10},   /* FLAT 9: root, minor 2nd, minor 7th */
+    {0, 6, 6, 7, 7, 6, 7},      /* TT + 5: root, tritone, fifth (the fifth's shadow) */
+    {0, 1, 3, 3, 7, 1, 3}};     /* PHRYGIAN 4: root, minor 2nd, minor 3rd, fifth */
+static const char *const TK_CELL_NAME[TK_NCELL] = {"ONE TONE", "ROOT + FIFTH", "FLAT 2", "TRITONE", "DIMINISHED",
+                                                  "FLAT 9", "TT + 5", "PHRYGIAN 4"};
+static int tk_cell_style(uint32_t st)
+{
+    return st == ST_HYPNO || st == ST_PEAK || st == ST_DUB || st == ST_MINIMAL || st == ST_GROOVE;
+}
+/* the pattern's cell's degree map, 0 when it plays its scale */
+static const uint8_t *tk_cell_of(const tk_pat_t *p)
+{
+    uint32_t c = (uint32_t)p->var >> 4;
+    return tk_cell_style(p->style) && c && c <= TK_NCELL ? TK_CELLS[c - 1u] : 0;
+}
 static const char *const TK_LANE_NAME[TK_NL] = {"SYN A", "SYN B"};
 /* NTS-1 CHORDS: the chord types of the NTS-1 oscillator CHORDWAVE (nts1/chordwave/chordwave_core.h, the same order;
  * tests/takt/synth_test.c checks they match). TAKT sends the type as CC 55 (the NTS-1's ALT knob), then the root. */
