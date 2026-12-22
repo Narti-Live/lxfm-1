@@ -284,18 +284,21 @@ static void ui_syn_flags2(uint8_t f)
     ui.slowev = (uint8_t)!((f >> 2) & 1u);
 }
 static uint8_t ui_flags2(void) { return (uint8_t)((sq.ntsmv_depth & 3u) | (ui.slowev ? 0u : 4u)); }
+static uint8_t ui_mode0;                            /* the mode the power-on page starts at: the one SAVE was pressed in */
+static void ui_save_stash(tk_knobs_t *k);
 static int ui_save(void)
 {
     tk_save0_t *s0 = &ui_sv.s0;
     s0->magic = TK_SAVE_MAGIC;
     s0->ver = 8;
     s0->k = sq.k;
+    ui_save_stash(&s0->k);                          /* (in REC: GEN's own knobs) */
     s0->out = ui.out;
     s0->syn = ui_flags();
     s0->cur = ui.cur;
     s0->gig = ui.gig;
     s0->gig.on = 0;                                 /* GIG MODE is switched on for the night, not saved on */
-    s0->x[0] = sq.sc_ch, s0->x[1] = ui_flags2(), s0->x[2] = s0->x[3] = 0;
+    s0->x[0] = sq.sc_ch, s0->x[1] = ui_flags2(), s0->x[2] = sq.rec, s0->x[3] = 0;   /* (x[2]: the mode chosen first) */
     return ts_save(0, s0, sizeof *s0);
 }
 static int ui_load(void)
@@ -331,6 +334,7 @@ static int ui_load(void)
         ui.gig.on = 0;
         ui_syn_flags(s0->syn);
         ui_syn_flags2(s0->ver >= 8u ? s0->x[1] : 0u);
+        ui_mode0 = s0->ver >= 8u && s0->x[2] == 1u;
         if (ui.gig.len5 < 6u || ui.gig.len5 > 72u || ui.gig.bpm0 < 80u || ui.gig.bpm1 < 80u)
         {
             uint8_t scr = (uint8_t)(s0->gig.screen % 3u);
@@ -367,6 +371,20 @@ static void ui_clock_txt(char *b, uint64_t el_q8)
  * audio for ~50 ms, so never while playing. A 4-hour log; a longer set keeps its last record.
  * And at every power-on: note-offs for every note on both synths' channels and All Notes Off (sq.panic), so nothing
  * hangs on from before. */
+typedef struct {
+    uint8_t on, slot, dirty, syn, gstyle, lock, chord, rmute;
+    int8_t kshift[RC_NL];
+    uint8_t rsv;
+    uint8_t stash[8];                               /* GEN's knobs (rc_stash_t) */
+    uint32_t rz;                                    /* the drum step the pattern began on */
+    rc_pat_t p;
+} rc_rescue_t;
+static void rc_rescue_put(rc_rescue_t *r);          /* tk_rec_mode.inc */
+static void rc_rescue_get(const rc_rescue_t *r);
+static uint32_t rc_log_byte(void);
+static void rc_log_resume(uint32_t b, const tk_knobs_t *k);
+static void rc_choice_at(uint32_t rec);
+static uint8_t ui_ask;                              /* 1: power-on asks GEN or REC (page 5) */
 #define TK_RESCUE_MAGIC 0x52534355u                 /* "UCSR" */
 typedef struct {
     uint32_t magic, ver, crc;                       /* crc: everything after it */
@@ -378,9 +396,10 @@ typedef struct {
     gig_run_t run;
     uint8_t focus, flags, nyx_range, flags2;
     tk_pat_t pat;
+    rc_rescue_t rec;                                /* REC: its pattern and where it was (tk_rec_mode.inc) */
 } tk_rescue_t;
 static tk_rescue_t ui_rescue TK_NOINIT;
-#define TK_RESCUE_VER (0x00990300u ^ (uint32_t)sizeof(tk_rescue_t))
+#define TK_RESCUE_VER (0x01010000u ^ (uint32_t)sizeof(tk_rescue_t))
 static uint32_t ui_rescue_crc(void)
 {
     return ts_crc32((const uint8_t *)&ui_rescue + 12u, (uint32_t)sizeof ui_rescue - 12u);
@@ -404,6 +423,7 @@ static void ui_rescue_save(uint32_t armed)
     R->flags = ui_flags();
     R->flags2 = ui_flags2();
     R->pat = ui.cur;
+    rc_rescue_put(&R->rec);
     R->crc = ui_rescue_crc();
     R->magic = TK_RESCUE_MAGIC;
 }
@@ -419,6 +439,7 @@ static void ui_resume_at(uint32_t ds, uint64_t el_q8)
     uint32_t nds = (ds + 15u) / 16u * 16u;
     sq.res_ds = nds;
     sq.res_el = el_q8 + (uint64_t)(nds - ds) * sq_tick_q8() * 6u;
+    sq.res_rz = nds;
     sq.resume = 1;
 }
 /* GIG after a jump in time: what was due in the bars it skipped happens on the first one */
@@ -444,7 +465,11 @@ static void ui_rescue_resume(void)                  /* the RAM copy: exactly whe
     ui_syn_flags2(R->flags2);
     ui.cur = R->pat;
     sq.pat = ui.cur;
+    if (R->rec.on)
+        rc_rescue_get(&R->rec);
     ui_resume_at(R->ds, R->el_q8);
+    if (R->rec.on)
+        sq.res_rz = R->rec.rz;
     ui_resume_gig(sq.res_ds / 16u);
     R->resumes++;
     R->el_resumed = sq.res_el;
@@ -464,7 +489,9 @@ typedef struct {
     uint32_t magic, sess, seq, crc;                 /* crc: everything after it */
     uint64_t el_q8;
     uint32_t ds, drums_ms, synth_ms, brk_ms;
-    uint8_t playing, style, focus, flags, gig_live, nyx_range, flags2, pad;
+    uint8_t playing, style, focus, flags, gig_live, nyx_range, flags2;
+    uint8_t rec;                                    /* 0 GEN (1.0 left it 0); REC: 0x80, 0x40 changed since saved, the
+                                                     * pattern's number */
     tk_knobs_t k;
     tk_gig_t gig;
 } tk_logrec_t;
@@ -476,6 +503,7 @@ static struct {
     uint32_t erase_i, erase_ms;                     /* erasing: the next sector, when the last went */
     uint8_t erasing;                                /* 1: the log is to be erased (while stopped and idle) */
     uint8_t was_playing;
+    uint8_t last_rec;                               /* REC: the pattern in the last record */
     tk_logrec_t offer;                              /* the set a power cut stopped (page 4) */
     uint8_t offer_src;                              /* 0 none, 1 the log, 2 the RAM copy (crashed twice) */
 } lg;
@@ -538,6 +566,7 @@ static void lg_write(uint32_t playing)
     r.flags = ui_flags();
     r.flags2 = ui_flags2();
     r.gig_live = gr.live;
+    r.rec = lg.last_rec = (uint8_t)rc_log_byte();
     r.nyx_range = ui.gig.spare[0];
     r.k = sq.k;
     r.gig = ui.gig;
@@ -565,6 +594,13 @@ static void lg_poll(void)
             if (lg.offer_src == 0u && lg.erasing == 0u && lg.next == 0u)
                 lg.sess++;                          /* (a fresh log: a new session from the first record) */
             lg_write(1);
+        } else if (sq.rec) {                        /* REC: every two minutes, and ten seconds into another pattern,
+                                                     * so a power cut brings back the right one (as long as the log
+                                                     * has room for five hours of the others) */
+            uint64_t el = sq.el_q8 - lg.last_el;
+            uint32_t left = LG_N - lg.next, due = (uint32_t)(sq.el_q8 / min_q8) / 2u;
+            if (el >= 2u * min_q8 || (el >= min_q8 / 6u && lg.last_rec != rc_log_byte() && left + due > 150u))
+                lg_write(1);
         } else if (sq.el_q8 - lg.last_el >= min_q8)
             lg_write(1);
         return;
@@ -575,7 +611,7 @@ static void lg_poll(void)
         lg.sess++;
         lg.erasing = 1;
     }
-    if (lg.erasing && lg.offer_src == 0u && ui.page != 4u && !sq.req_start && !sq.test && !sq.learn && !sq.slearn &&
+    if (lg.erasing && lg.offer_src == 0u && ui.page != 4u && !sq.playing && !sq.req_start && !sq.test && !sq.learn && !sq.slearn &&
         !sq.panic && !sq.tune_req && !sq.tune_on && sq.nev == 0u && mo_idle() && now - lg.erase_ms >= 250u) {
         ts_erase(LG_BASE + lg.erase_i * 4096u);     /* ~50 ms, the audio held silent: stopped, so nothing to hear */
         lg.erase_ms = plat_ms();
@@ -596,11 +632,22 @@ static void ui_offer_resume(void)
         ui_rescue_resume();
         return;
     }
-    sq.k = r->k;
+    if (!(r->rec & 0x80u))
+        sq.k = r->k;
     ui.gig = r->gig;
     ui_syn_flags(r->flags);
     ui_syn_flags2(r->flags2);
     ui.focus = r->focus & 1u;
+    if (r->rec & 0x80u) {                           /* REC: the pattern itself is in the bank */
+        rc_log_resume(r->rec, &r->k);
+        ui_resume_at(r->ds, r->el_q8);
+        sq.req_start = 1;
+        lg.offer_src = 0;
+        ui.page = 0;
+        ui_clock_txt(b, sq.res_el);
+        ui_say("GOING ON ", b);
+        return;
+    }
     ui.cur.style = r->style < TK_NSTYLE ? r->style : ST_HYPNO;
     tk_gen_drums(&ui.cur, ui_newseed());            /* the pattern itself did not survive: a new one, same style */
     tk_gen_melody(&ui.cur, 0, ui_newseed());
@@ -643,7 +690,7 @@ static void ui_offer_drop(void)
     lg.offer_src = 0;
     lg.erasing = 1;
     ui_rescue_disarm();
-    ui.page = 0;
+    ui.page = ui_ask ? 5u : 0u;
     ui_say("FRESH START", 0);
 }
 /* NTS-1 CHORDS, kept in the GIG rules' other spare byte (0 = off, octave 0): bits 0-4 the channel (0 off),
@@ -704,6 +751,9 @@ static void ui_init(uint32_t seed)
     sq.pat = ui.cur;
     ui_recover();
     ui_apply_out();
+    if (ui_ask && !ui.page && !sq.req_start)
+        ui.page = 5;                                /* GEN or REC? */
+    rc_choice_at(ui_mode0);
     ui.dirty = 1;
 }
 
@@ -712,17 +762,19 @@ static uint32_t ui_nyx_range(void) { return ui.gig.spare[0] ? ui.gig.spare[0] : 
 /* ------------------------------------------------------------------ GLO settings
  * One list in sections, read in big letters: SELECT moves, ALGORITHM changes; under the list the row chosen is
  * explained in two lines. */
-enum { G_GIG, G_GLEN, G_GBPM0, G_GBPM1, G_GE0, G_GE1, G_GE2, G_GPEAK, G_GPHR, G_GDRUM, G_GSYN, G_GBRK, G_GBLEN, G_GBUILD,
+enum { G_MODE, G_RDEL, G_GIG, G_GLEN, G_GBPM0, G_GBPM1, G_GE0, G_GE1, G_GE2, G_GPEAK, G_GPHR, G_GDRUM, G_GSYN, G_GBRK, G_GBLEN, G_GBUILD,
        G_GFILL, G_GDROP, G_GEVO, G_GFOL, G_GEND, G_GHAND, G_GSTOP, G_GSTYLE,
        G_STYLE, G_ROOT, G_SCALE, G_SWING, G_DSTEPS, G_SLOWEV,
        G_CR, G_CRSPAN, G_ACH, G_AOCT, G_AVOX, G_BCH, G_BOCT, G_BVOX, G_NTS, G_NTSOCT, G_T8SC,
        G_NYXF, G_NYXR, G_ACID, G_NTSMV,
        G_DCH, G_OUT, G_CLOCK, G_POL, G_LEVEL, G_EDGE,
-       G_SC, G_TEST, G_LEARN, G_SLEARN, G_A4, G_SCREEN, G_N };
-enum { GS_GIG, GS_SOUND, GS_SYN, GS_MOVES, GS_MIDI, GS_CHECK, GS_N };
-static const char *const GSEC_NAME[GS_N] = {"GIG (LIVE SET)", "SOUND", "SYNTHS", "SYNTH MOVES", "MIDI + JACK", "CHECKS"};
+       G_TUNER, G_SC, G_TEST, G_LEARN, G_SLEARN, G_A4, G_SCREEN, G_N };
+enum { GS_MODE, GS_GIG, GS_SOUND, GS_SYN, GS_MOVES, GS_MIDI, GS_CHECK, GS_N };
+static const char *const GSEC_NAME[GS_N] = {"MODE", "GIG (LIVE SET)", "SOUND", "SYNTHS", "SYNTH MOVES", "MIDI + JACK", "CHECKS"};
 typedef struct { const char *name; uint8_t sec; const char *h1, *h2; } g_row_t;
 static const g_row_t G_ROW[G_N] = {
+    {"MODE", GS_MODE, "GEN: TAKT MAKES PATTERNS", "REC: YOU RECORD YOUR OWN"},
+    {"DELETE PATTERN", GS_MODE, "REC: THE ONE LOADED GOES", "(TURN TWICE)"},
     {"GIG MODE", GS_GIG, "ON: PLAY RUNS A WHOLE SET", "BY ITSELF, DJ STYLE"},
     {"SET LENGTH", GS_GIG, "HOW LONG YOU PLAY,", "COUNTED FROM PLAY"},
     {"START BPM", GS_GIG, "THE TEMPO THE SET", "BEGINS AT"},
@@ -743,7 +795,7 @@ static const g_row_t G_ROW[G_N] = {
     {"SYNTHS FOLLOW", GS_GIG, "ON: THE SYNTH ENERGY", "FOLLOWS THE SET TOO"},
     {"ENDING", GS_GIG, "WHAT HAPPENS WHEN", "THE TIME IS UP"},
     {"KNOB TAKEOVER", GS_GIG, "TURN K1 K3 OR TEMPO: YOURS", "FOR THIS LONG, THEN BACK"},
-    {"HOLD TO STOP", GS_GIG, "PLAY HELD 1 S STOPS: IN", "A GIG, ALWAYS, OR OFF"},
+    {"HOLD TO STOP", GS_GIG, "PLAY HELD 1 S STOPS: IN A", "GIG + REC, ALWAYS, OR OFF"},
     {"STYLE KEYS", GS_GIG, "IN A GIG: PRESS A STYLE", "KEY TWICE (NO ACCIDENTS)"},
     {"STYLE", GS_SOUND, "THE GENRE, CHILL TO HARD", "(OR BLACK KEYS 1-10)"},
     {"KEY", GS_SOUND, "THE ROOT NOTE OF", "BOTH SYNTHS"},
@@ -772,6 +824,7 @@ static const g_row_t G_ROW[G_N] = {
     {"JACK POLARITY", GS_MIDI, "NOTHING PLAYS? TRY", "THE OTHER ONE"},
     {"JACK LEVEL", GS_MIDI, "STRENGTH OF THE", "JACK'S MIDI SIGNAL"},
     {"JACK EDGE", GS_MIDI, "TIMING TRIM IF NOTES", "ARE MISSED"},
+    {"TUNER", GS_CHECK, "OPENS THE TUNER (GEN: THE", "REC BUTTON DOES TOO)"},
     {"SOUNDCHECK", GS_CHECK, "PLAYS EVERY DRUM, BOTH", "SYNTHS, THEN ALL TOGETHER"},
     {"CABLE TEST", GS_CHECK, "BEAT TEST: A KICK", "DRUM CHECK: EACH DRUM"},
     {"DRM1 LEARN", GS_CHECK, "DRM1: HOLD DRUM 1 + CLAP,", "PRESS TRIG, PICK IT HERE"},
@@ -823,11 +876,17 @@ static void ui_pct(char *b, uint32_t v)
     fmt_int(b, (int32_t)v);
     str_cpy(b + str_len(b), " %", 3);
 }
+static void ui_rdel_value(char *b);
+static uint32_t ui_rec_style(void);
+static void ui_rec_glo(uint32_t row, int32_t d);
 static void ui_glo_value(uint32_t row, char *b)
 {
     const tk_gig_t *g = &ui.gig;
     b[0] = 0;
     switch (row) {
+    case G_MODE: str_cpy(b, sq.rec ? "REC" : "GEN", 4); break;
+    case G_RDEL: ui_rdel_value(b); break;
+    case G_TUNER: str_cpy(b, "OPEN >", 8); break;
     case G_GIG: ui_onoff(b, g->on); break;
     case G_GLEN: ui_hm(b, g->len5 * 5u); break;
     case G_GBPM0: fmt_int(b, g->bpm0); break;
@@ -852,7 +911,7 @@ static void ui_glo_value(uint32_t row, char *b)
     case G_GFOL: ui_onoff(b, g->follow); break;
     case G_GEND: str_cpy(b, g->ending == 0u ? "KEEP PLAYING" : g->ending == 1u ? "FADE OUT" : "STOP", 14); break;
     case G_GHAND: str_cpy(b, g->hand == 0u ? "1 PHRASE" : g->hand == 1u ? "4 PHRASES" : "REST OF SET", 12); break;
-    case G_STYLE: str_cpy(b, TK_STYLE_NAME[ui.cur.style % TK_NSTYLE], 16); break;
+    case G_STYLE: str_cpy(b, TK_STYLE_NAME[ui_rec_style() % TK_NSTYLE], 16); break;
     case G_ROOT: str_cpy(b, TK_NOTE_NAME[sq.k.root], 16); break;
     case G_SCALE: str_cpy(b, TK_SCALE_NAME[sq.k.scale % TK_NSCALE], 14); break;
     case G_CR: str_cpy(b, TK_CR_NAME[sq.k.cr % 3u], 16); break;
@@ -867,7 +926,7 @@ static void ui_glo_value(uint32_t row, char *b)
     case G_SWING:
         if (sq.k.swing < 50u) {
             str_cpy(b, "AUTO ", 6);
-            fmt_int(b + 5, TK_STYLE_SWING[ui.cur.style % TK_NSTYLE]);
+            fmt_int(b + 5, TK_STYLE_SWING[(sq.rec ? sq.pat.style : ui.cur.style) % TK_NSTYLE]);
         } else
             fmt_int(b, sq.k.swing);
         break;
@@ -877,7 +936,7 @@ static void ui_glo_value(uint32_t row, char *b)
     case G_BCH: fmt_int(b, sq.k.l[1].ch); break;
     case G_BOCT: ui_note_name(b, ui_lane_root(1)); break;
     case G_AVOX: fmt_int(b, sq.voices[0]); break;
-    case G_GSTOP: str_cpy(b, ui.hstop == 0u ? "IN A GIG" : ui.hstop == 1u ? "ALWAYS" : "OFF", 16); break;
+    case G_GSTOP: str_cpy(b, ui.hstop == 0u ? "GIG + REC" : ui.hstop == 1u ? "ALWAYS" : "OFF", 16); break;
     case G_GSTYLE: str_cpy(b, ui.sguard ? "ONCE" : "TWICE", 16); break;
     case G_NYXF: ui_onoff(b, ui.nyxf); break;
     case G_NYXR:
@@ -973,6 +1032,11 @@ static void ui_tests_stop_play(void)
 static void ui_glo_change(uint32_t row, int32_t d)
 {
     tk_gig_t *g = &ui.gig;
+    if (row == G_MODE || row == G_RDEL || row == G_TUNER || (sq.rec && (G_ROW[row].sec == GS_GIG || row == G_STYLE || row == G_DSTEPS || row == G_SLOWEV ||
+                                                                                  row == G_CR || row == G_CRSPAN))) {
+        ui_rec_glo(row, d);
+        return;
+    }
     switch (row) {
     case G_GIG:
         g->on = ui_step8(g->on, d, 0, 1);
@@ -1438,9 +1502,79 @@ static void ui_tap(void)                            /* tap tempo: the average of
     }
 }
 
+static void ui_play_button(void)
+{
+    if (sq.playing) {
+        if (ui.hstop == 1u || (ui.hstop == 0u && (gr.live || sq.rec))) {   /* HOLD TO STOP: a tap never ends the set */
+            ui.stop_arm = 1;
+            ui.stop_t0 = plat_ms();
+            ui_say("HOLD TO STOP", 0);
+            ui.tbar = 0;
+        } else
+            sq.req_stop = 1;
+    } else {
+        if (ui.gig.on) {
+            gig_start();
+            ui_say("GIG STARTS", 0);
+        }
+        if (ui.out.test || sq.learn || sq.slearn)   /* PLAY ends a test */
+            ui.out.test = 0, sq.learn = 0, sq.slearn = 0, ui_apply_out();
+        sq.req_start = 1;
+    }
+    ui.dirty = 1;
+}
+static void ui_bass_kill(int on)                    /* ARP held: the kick and the T-8 out at once */
+{
+    if (on) {
+        uint32_t f = plat_lock();
+        sq.bkill = 1;
+        if (sq.playing)
+            sq_mel_release(1, sq.next_q8, 0);       /* (its note stops now) */
+        plat_unlock(f);
+        ui_say("BASS KILL", 0);
+    } else if (sq.bkill == 1u) {
+        sq.bkill = sq.playing ? 2u : 0u;            /* let go: back on the next bar's one */
+        ui.dirty = 1;
+    }
+}
+static void ui_stop_poll(uint32_t down)             /* HOLD TO STOP: a second of PLAY held */
+{
+    uint32_t el = plat_ms() - ui.stop_t0;
+    if (!ui.stop_arm)
+        return;
+    if (!((down >> MB_PLAY) & 1u) || !sq.playing) {
+        ui.stop_arm = 0;
+        if (sq.playing)
+            ui_say("STILL PLAYING", 0);
+    } else if (el >= 1000u) {
+        ui.stop_arm = 0;
+        sq.req_stop = 1;
+        ui_say("STOPPED", 0);
+    } else {
+        ui.tbar = (int8_t)(el / 10u);
+        ui.toast_ms = plat_ms();
+        ui.dirty = 1;
+    }
+}
+static void ui_tail(void);
+static int ui_toast_on(void);
+#include "tk_rec.inc"
+#include "tk_rec_mode.inc"
+
 static void ui_input(void)
 {
+    if (sq.rec && ui.page != 4u && ui.page != 5u) { /* REC: its own panel (tk_rec.inc) */
+        ui_stop_poll(plat_btn_down());
+        rc_input(plat_btn_down());
+        ui_tail();
+        return;
+    }
     uint32_t rel, pr = plat_btn_edges(&rel), keys = plat_note_edges(), down = plat_btn_down(), i;
+    if (ui.page == 5u) {                            /* power-on: GEN or REC */
+        rc_choice_input(pr);
+        ui_tail();
+        return;
+    }
     if (ui.page == 4u) {                            /* a set to resume: PLAY or HOME, nothing else */
         for (i = 0; i < 7u; i++)
             (void)plat_enc(i);
@@ -1451,22 +1585,7 @@ static void ui_input(void)
         ui.dirty = 1;
         return;
     }
-    if (ui.stop_arm) {                              /* HOLD TO STOP: a second of PLAY held */
-        uint32_t el = plat_ms() - ui.stop_t0;
-        if (!((down >> MB_PLAY) & 1u) || !sq.playing) {
-            ui.stop_arm = 0;
-            if (sq.playing)
-                ui_say("STILL PLAYING", 0);
-        } else if (el >= 1000u) {
-            ui.stop_arm = 0;
-            sq.req_stop = 1;
-            ui_say("STOPPED", 0);
-        } else {
-            ui.tbar = (int8_t)(el / 10u);
-            ui.toast_ms = plat_ms();
-            ui.dirty = 1;
-        }
-    }
+    ui_stop_poll(down);
     int32_t d;
     /* encoders */
     if (ui.page == 1) {                             /* GLO: SELECT moves, ALGORITHM changes (the K knobs stay) */
@@ -1476,6 +1595,8 @@ static void ui_input(void)
         d = plat_enc(ME_ALGO);
         if (d)
             ui_glo_change(ui.glo_row, d), ui.dirty = 1;
+        if (sq.rec)
+            return;                                 /* (MODE: REC from here on) */
     } else {
         tk_lane_t *L = &sq.k.l[ui.focus];
         d = plat_enc(ME_SELECT);
@@ -1582,26 +1703,8 @@ static void ui_input(void)
         ui.seq_used = 1;
         ui_tap();
     }
-    if ((pr >> MB_PLAY) & 1u) {
-        if (sq.playing) {
-            if (ui.hstop == 1u || (ui.hstop == 0u && gr.live)) {   /* HOLD TO STOP: a tap never ends the set */
-                ui.stop_arm = 1;
-                ui.stop_t0 = plat_ms();
-                ui_say("HOLD TO STOP", 0);
-                ui.tbar = 0;
-            } else
-                sq.req_stop = 1;
-        } else {
-            if (ui.gig.on) {
-                gig_start();
-                ui_say("GIG STARTS", 0);
-            }
-            if (ui.out.test || sq.learn || sq.slearn)   /* PLAY ends a test */
-                ui.out.test = 0, sq.learn = 0, sq.slearn = 0, ui_apply_out();
-            sq.req_start = 1;
-        }
-        ui.dirty = 1;
-    }
+    if ((pr >> MB_PLAY) & 1u)
+        ui_play_button();
     if ((pr >> MB_OCTDN) & 1u)
         ui_dice_drums();
     if ((pr >> MB_OCTUP) & 1u)
@@ -1616,18 +1719,10 @@ static void ui_input(void)
         ui.focus ^= 1u;
         ui_say(ui.focus ? "FOCUS SYN B" : "FOCUS SYN A", 0);
     }
-    if ((pr >> MB_ARP) & 1u) {                      /* ARP held: BASS KILL, the kick and the T-8 out at once */
-        uint32_t f = plat_lock();
-        sq.bkill = 1;
-        if (sq.playing)
-            sq_mel_release(1, sq.next_q8, 0);       /* (its note stops now) */
-        plat_unlock(f);
-        ui_say("BASS KILL", 0);
-    }
-    if (((rel >> MB_ARP) & 1u) && sq.bkill == 1u) {
-        sq.bkill = sq.playing ? 2u : 0u;            /* let go: back on the next bar's one */
-        ui.dirty = 1;
-    }
+    if ((pr >> MB_ARP) & 1u)
+        ui_bass_kill(1);
+    if ((rel >> MB_ARP) & 1u)
+        ui_bass_kill(0);
     if ((pr >> MB_ENV) & 1u) {
         tk_lane_t *L = &sq.k.l[ui.focus];
         L->gate = (uint8_t)((L->gate + 1u) & 3u);
@@ -1671,7 +1766,11 @@ static void ui_input(void)
         }
         ui.save_down = 0;
     }
-    (void)down;
+    ui_tail();
+}
+/* what every pass does, whatever the mode */
+static void ui_tail(void)
+{
     {   /* the tuner: the held root while stopped, a measure of what the synth in focus plays */
         uint32_t l = ui.focus, note, seq, t;
         sq.tune_lane = (uint8_t)l;
@@ -1680,17 +1779,21 @@ static void ui_input(void)
         if (ui.page == 3u)
             tt_poll(note, seq, t);
     }
-    gig_poll();
-    ui_evolve_poll();                               /* (after the GIG: its changes come first) */
+    if (!sq.rec) {
+        gig_poll();
+        ui_evolve_poll();                           /* (after the GIG: its changes come first) */
+    }
     ui_moves_poll();
     ui_rescue_poll();
     lg_poll();
+    if (sq.rec)
+        rc_bank_poll();
     if (sq.sc_done) {                               /* SOUNDCHECK ran through */
         sq.sc_done = 0;
         ui.out.test = 0;
         ui_say("SOUNDCHECK DONE", 0);
     }
-    if (sq.evolve_req) {                            /* the sequencer's 8 bars: a light variation */
+    if (sq.evolve_req && !sq.rec) {                            /* the sequencer's 8 bars: a light variation */
         sq.evolve_req = 0;
         ui_push_undo();
         tk_vary(&ui.cur, ui_newseed(), 2);
@@ -1699,6 +1802,7 @@ static void ui_input(void)
 }
 
 /* ------------------------------------------------------------------ LEDs */
+static void rc_leds(void);
 static void ui_leds(void)
 {
     uint32_t k, now = plat_ms();
@@ -1715,6 +1819,10 @@ static void ui_leds(void)
     for (k = 0; k < 8u; k++) {
         plat_led(14u + WHITE[k], (ui.flashed >> k) & 1u);                  /* drums: flash on their hits */
         plat_led(14u + WHITE[8u + k], (sq.k.mutes >> k) & 1u);             /* mutes: lit = muted */
+    }
+    if (sq.rec || ui.page == 5u) {
+        rc_leds();
+        return;
     }
     for (k = 0; k < TK_NSTYLE; k++)
         plat_led(14u + BLACK[k], ui.cur.style == TK_KEY_STYLE[k]);
@@ -1838,7 +1946,10 @@ static void ui_text(int32_t x, int32_t y, uint32_t sc, const char *s, uint16_t c
     tk_t(x, y, sc <= 1u ? &TK_B16 : &TK_B24, 1, s, c);
 }
 static int32_t ui_textw(uint32_t sc, const char *s) { return tk_tw(sc <= 1u ? &TK_B16 : &TK_B24, 1, s); }
-static int ui_toast_on(void) { return ui.toast[0] && plat_ms() - ui.toast_ms < 1500u; }
+static int ui_toast_on(void)                        /* (shorter in REC: the grid under it is what you play on) */
+{
+    return ui.toast[0] && plat_ms() - ui.toast_ms < (sq.rec && !ui.thint ? 900u : 1500u);
+}
 
 /* the pop-up: a framed card in the middle; a knob's shows its name, its value big and a bar. oy: the strip's
  * offset (it is drawn into each strip that holds part of it) */
@@ -2119,6 +2230,12 @@ static void ui_render(void (*page)(int32_t))
     uint32_t half;
     for (half = 0; half < 2u; half++) {
         int32_t oy = -(int32_t)half * 120;
+        if (sq.rec) {                               /* REC: while the last strip goes out (38 ms), the keys are live */
+            uint32_t t0 = plat_ms();
+            do
+                rc_fast();
+            while (plat_lcd_busy() && plat_ms() - t0 < 100u);
+        }
         cv_begin(240, 120, tk_bg);
         page(oy);
         ui_popup(oy);
@@ -2373,7 +2490,7 @@ static void ui_offer_page(int32_t oy)
 {
     char b[24];
     uint64_t el;
-    uint32_t bpm, style, root;
+    uint32_t bpm, style, root, rec;
     if (lg.offer_src == 2u)
         el = ui_rescue.el_q8, bpm = ui_rescue.k.bpm, style = ui_rescue.pat.style, root = ui_rescue.k.root;
     else
@@ -2381,27 +2498,42 @@ static void ui_offer_page(int32_t oy)
     tk_tab(0, oy, &TK_B16, lg.offer_src == 2u ? "CRASHED TWICE" : "SET INTERRUPTED", 1);
     ui_clock_txt(b, el);
     tk_tc(120, 34 + oy, &TK_B32, 1, b, tk_ink);
-    tk_tc(120, 76 + oy, &TK_B24, 1, TK_STYLE_NAME[style % TK_NSTYLE], tk_ink);
+    {
+        uint32_t rb = lg.offer_src == 2u ? (ui_rescue.rec.on ? 0x80u | ui_rescue.rec.slot : 0u) : lg.offer.rec;
+        char v[24];
+        str_cpy(v, TK_STYLE_NAME[style % TK_NSTYLE], 16);
+        if (rb & 0x80u) {
+            str_cpy(v, "REC PATTERN ", 16);
+            rc_num(v + 12, rb & 63u);
+        }
+        tk_tc(120, 76 + oy, &TK_B24, 1, v, tk_ink);
+        rec = (rb & 0x80u) != 0u;
+    }
     fmt_int(b, (int32_t)bpm);
     str_cpy(b + str_len(b), " BPM  KEY ", 11);
     str_cpy(b + str_len(b), TK_NOTE_NAME[root % 12u], 4);
     tk_tc(120, 106 + oy, &TK_B16, 1, b, tk_mid());
     cv_rect(0, 132 + oy, 240, 1, tk_mix(3));
     tk_tc(120, 146 + oy, &TK_B24, 1, "PLAY: GO ON", tk_ink);
-    tk_tc(120, 178 + oy, &TK_B16, 1, lg.offer_src == 2u ? "FROM WHERE IT STOPPED" : "FROM THAT MINUTE, NEW PATTERN",
+    tk_tc(120, 178 + oy, &TK_B16, 1, lg.offer_src == 2u ? "FROM WHERE IT STOPPED" : rec ? "FROM THAT MINUTE" : "FROM THAT MINUTE, NEW PATTERN",
           tk_mid());
     tk_tc(120, 210 + oy, &TK_B16, 1, "HOME: START FRESH", tk_mid());
 }
+
+#include "tk_rec_page.inc"
 
 static void ui_draw(void)
 {
     static uint32_t last_d = 0xFFFFFFFFu, last_m = 0xFFFFFFFFu, last_toast, last_tune, last_s;
     int toast_on = ui_toast_on();
-    uint32_t mm = sq.pos_m[0] * 64u + sq.pos_m[1], sec = gig_now_ms() / 1000u;
+    uint32_t mm = (sq.pos_m[0] * 64u + sq.pos_m[1]) * 64u + (sq.rec ? sq.pos_n : 0u), sec = gig_now_ms() / 1000u;
     tk_ink = TK_SCREEN_INK[ui.gig.screen % 3u];
     tk_bg = 0;
     tk_dimc = tk_mix(3);
-    if (ui.page == 4u) {
+    if (ui.page == 5u) {
+        if (ui.dirty || toast_on != (int)last_toast)
+            ui_render(rc_choice_page);
+    } else if (ui.page == 4u) {
         if (ui.dirty || toast_on != (int)last_toast)
             ui_render(ui_offer_page);
     } else if (ui.page == 1u) {
@@ -2412,7 +2544,7 @@ static void ui_draw(void)
             ui_draw_tuner(), last_tune = plat_ms();
     } else if (ui.dirty || sq.ds != last_d || mm != last_m || toast_on != (int)last_toast || sq.next_ready == 2u ||
                (gr.live && sec != last_s))
-        ui_render(ui_main);
+        ui_render(sq.rec ? rc_main : ui_main);
     last_d = sq.ds;
     last_m = mm;
     last_s = sec;

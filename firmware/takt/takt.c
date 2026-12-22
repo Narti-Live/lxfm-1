@@ -210,6 +210,19 @@ static void plat_flash_sync(void)
     while (audio_s == a && fm1_ms - t0 < 20u)
         ;
 }
+/* REC: the keys as they are, and when one closed in terms of what was sounding then. When the audio interrupt runs, the
+ * half after the one it renders starts to play: samples audio_s - 2 halves (after its count goes up) */
+static volatile uint32_t audio_tk;                  /* TIMER4 at the last audio block */
+static uint32_t plat_notes_down(void) { return fm1_in.notes; }
+static uint32_t plat_q8_at(uint32_t ticks)
+{
+    uint32_t f = irq_save(), s = audio_s, tk = audio_tk;
+    irq_restore(f);
+    return (s - 2u * HALF_FRAMES - MO_LAT) * 256u + (uint32_t)((int64_t)(int32_t)(ticks - tk) * 44100 * 256 / 24000000);
+}
+static uint32_t plat_key_q8(uint32_t k) { return plat_q8_at(fm1_in.note_t0[k]); }
+static uint32_t plat_now_q8(void) { return plat_q8_at(fm1_ticks()); }
+static int plat_lcd_busy(void) { return lcd_busy && !(FM1_LCD_SPI_CON & 0x8000u); }
 #define TK_NOINIT __attribute__((section(".noinit")))   /* the rescue copy: a reset leaves it */
 #include "tk_tune.c"
 #include "tk_ui.c"
@@ -226,6 +239,7 @@ void fm1_alnk0_irq(void)
         sq_block(audio_s, HALF_FRAMES);             /* what is due in this half -> the MIDI queue (and USB) */
         mo_render(o, HALF_FRAMES, audio_s);         /* the jack's MIDI line */
         audio_s += HALF_FRAMES;
+        audio_tk = fm1_ticks();
         fm1_audio_ack_half();
     }
     in_audio = 0;
@@ -285,6 +299,7 @@ static void takt_main(void)
     fm1_input_init();
     fm1_midi_pin_init();
     mo_init();
+    ui_ask = 1;                                     /* GEN or REC (unless a set goes on after a crash) */
     ui_init(fm1_ticks());
     audio_silence();
     fm1_audio_init(abuf, HALF_WORDS, isr_alnk0, 3);

@@ -86,14 +86,14 @@ select{background:#1b1c1e;color:var(--print);border:1px solid #3a3b3f;border-rad
 <div id="scroller" aria-label="scroll the page"><div class="th"></div></div>
 <main>
 <header>
-  <h1>TAKT <span style="font-size:15px;letter-spacing:.2em;color:var(--print2)">1.0.2</span></h1>
+  <h1>TAKT <span style="font-size:15px;letter-spacing:.2em;color:var(--print2)">1.1</span></h1>
   <div class="sub">The FM-1 firmware's own sequencer and tuner, running in your browser: a Vermona DRM1-style kit, an analog-style SYN A and a 303-style SYN B.</div>
 </header>
 
 <div class="dev" id="dev">
   <div class="start" id="start">
     <div class="big">TAP TO START</div>
-    <div class="s">Then press PLAY. On an iPhone, turn the silent switch off.</div>
+    <div class="s">Then choose GEN (OCT−) or REC (OCT+) and press PLAY. On an iPhone, turn the silent switch off.</div>
   </div>
   <div class="top">
     <div class="screen"><canvas id="lcd" width="240" height="240"></canvas></div>
@@ -146,10 +146,29 @@ select{background:#1b1c1e;color:var(--print);border:1px solid #3a3b3f;border-rad
 </section>
 
 <section class="panel">
-  <h2>CONTROLS</h2>
+  <h2>REC: RECORD YOUR OWN PATTERNS (OCT+ AT POWER-ON, OR GLO → MODE)</h2>
+  <div class="help">
+    <div><b>White keys 1–8</b> play a drum: it is recorded on the nearest 16th. <b>Hold 0.8 s</b> erases that drum. A little early still sounds exactly on the step</div>
+    <div><b>White keys 9–16</b> mute that drum</div>
+    <div><b>Black keys 1–10</b> the notes of your scale on the synth chosen, recorded the same way, as long as you hold them. T-8: one key into the next is a slide. Nyx: two at once are its two voices. NTS-1: each key is a dark chord in key. No mode to switch: drums and notes at the same time</div>
+    <div><b>OCT−</b> the basic beat (kick on 4, HAT 1 off-beat, snare on 2 and 4) &nbsp; <b>twice</b>: new drums in the style chosen</div>
+    <div><b>OCT+</b> next synth: T-8, NYX, NTS-1 &nbsp; <b>twice</b>: a new line for it &nbsp; <b>hold</b>: delete its line</div>
+    <div><b>ALGORITHM</b> the style for those &nbsp; <b>PRESETS</b> the synth's length: 3, 4, 6, 8, 12, 16, 32, 64 steps (shorter and back loses nothing)</div>
+    <div><b>REC</b> save as a new pattern, also while it plays (its light: something is not saved) &nbsp; <b>hold</b>: save over the one you loaded</div>
+    <div><b>SELECT</b> the saved patterns, from the next bar; 00 is always the basic beat; left of 00: the last unsaved work</div>
+    <div><b>HOME</b> undo, 32 steps back &nbsp; <b>hold HOME + a drum key</b>: that drum is erased while the playhead passes (a black key: the synth)</div>
+    <div><b>LFO</b> LOCK: the keys only play, nothing in the pattern can change &nbsp; <b>hold EDIT</b>: accents, open hats, a bare NTS-1 tone; tap it on the NTS-1 to choose the chord; EDIT + OCT moves the keys an octave</div>
+    <div><b>Hold SEQ</b> and turn PRESETS: the tempo (or tap PLAY) &nbsp; <b>K1–K4, FX, ARP, SCL, black key 11</b> as in GEN: K1 and K3 at half or more play everything, below that they thin it out</div>
+    <div><b>PLAY</b> hold 1 s to stop. While stopped the keys play without recording</div>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>CONTROLS IN GEN</h2>
   <div class="help">
     <div><b>PLAY</b> start / stop (in a GIG: <b>hold 1 s</b> to stop, a tap does nothing; style keys need two presses) &nbsp; <b>SEQ</b> triplets for both synths (hold SEQ + tap PLAY: tap tempo)</div>
     <div><b>A crash</b> and TAKT plays on from the next bar by itself; <b>a power cut</b> and it asks at power-on: PLAY goes on from that minute, HOME starts fresh</div>
+    <div><b>At power-on</b> GEN (OCT−) or REC (OCT+); later: GLO → MODE while stopped</div>
     <div><b>OCT−</b> new drums: often one of 50 grooves transcribed from Attack Magazine's Beat Dissected grids (the screen says GRID and its name), otherwise generated (HYPNO makes its own polymetric loops over a steady kick; there K1 goes from breakdown under 10 %, ambient beat to 20 %, experimental opening to 40 %, building, to peak at 100 %). TAKT remembers the last 48 patterns and lines and always makes one that differs from all of them, so one style carries a 3-hour set &nbsp; <b>OCT+</b> new line for the synth in focus</div>
     <div><b>ARP</b> (hold) BASS KILL: the kick and the T-8 out at once, back on the next bar's one when you let go &nbsp; <b>SEQ + ARP</b> focus SYN A (Nyx) / SYN B (T-8): new line, speed, length, gate, mute and the tuner act on it</div>
     <div><b>REC</b> tuner: what the synth plays vs. what's sent, drift</div>
@@ -184,6 +203,9 @@ const BLK=["TRIP","DUB","DEEP","MIN","HOUSE","ELEC","BREAKS","HYPNO","PEAK","GRO
 const BUTTONS=[[0,"OCT−","drums"],[1,"OCT+","new line"],[2,"FX","fill"],[3,"SCL","mute syn"],[4,"ENV","gate"],[5,"LFO","evolve"],[6,"EDIT","vary"],
   [7,"GLO","settings"],[8,"HOME","undo"],[9,"SAVE","save"],[10,"ARP","bass kill"],[11,"SEQ","triplets"],[13,"REC","tuner"],[12,"PLAY","play"]];
 
+const RECHINT={0:"basic",1:"synth",5:"lock",6:"accent",9:"settings",11:"tempo",13:"save"};
+const RECBLK=["1","2","3","4","5","6","7","8","9","10","HI"], SYN=["NYX","T-8","NTS-1"], STY=["HYPNO","PEAK","DUB","MINIMAL","ELECTRO","HOUSE","BREAKS","GROOVE","DEEP","TRIP"];
+let recShown=-1;
 let X, mem, ctx=null, t0=0, started=false, midiOut=null;
 const $=id=>document.getElementById(id);
 
@@ -195,7 +217,7 @@ async function boot(){
   const fl=new Uint8Array(mem.buffer,X.sim_flash(),X.sim_flash_size());
   let saved=null; try{saved=localStorage.getItem("takt_flash")}catch(e){}
   if(saved&&saved.length){const b=Uint8Array.from(atob(saved),c=>c.charCodeAt(0)); if(b.length===fl.length) fl.set(b); else fl.fill(255);} else fl.fill(255);
-  X.sim_init((Math.random()*4294967295)>>>0);
+  X.sim_boot((Math.random()*4294967295)>>>0);
   buildPanel(); requestAnimationFrame(frame); setInterval(pump,20); setInterval(keepFlash,1500);
 }
 let flashSum=-1;
@@ -215,7 +237,7 @@ function pump(){
   const dch=X.sim_knob(8)-1, ach=X.sim_knob(9)-1, bch=X.sim_knob(12)-1; nch=X.sim_knob(16)-1;
   X.sim_now(Math.max(0,Math.floor((ctx.currentTime-t0)*FS))>>>0);
   routeTuner(X.sim_knob(13));
-  while(X.sim_samples()/FS+t0 < now+LOOK){
+  while(X.sim_samples()/FS+t0 < now+(X.sim_knob(17)?.06:LOOK)){   /* (REC: closer to your fingers) */
     X.sim_block();
     const n=X.sim_ev_count(); if(!n) continue;
     const T=new Uint32Array(mem.buffer,X.sim_ev_time(),n), P=new Uint32Array(mem.buffer,X.sim_ev_pkt(),n);
@@ -503,18 +525,31 @@ function pressable(el,down,up){
   const off=()=>{if(on){on=false;up()}};
   el.addEventListener("pointerup",off);el.addEventListener("pointercancel",off);
 }
+/* a key or button reaches the firmware at once, with the moment you heard when you touched it */
+function heardNow(){if(started)X.sim_now(Math.max(0,Math.floor((ctx.currentTime-(ctx.outputLatency||0)-t0)*FS))>>>0)}
+function touchNow(){if(started){X.sim_ui(performance.now()|0);pump()}}
+/* GEN or REC: what the panel says */
+function showMode(){
+  const r=X.sim_knob(17);if(r===recShown)return;recShown=r;
+  for(const [id,,h] of BUTTONS) btnEls[id].querySelector(".h").textContent=r&&RECHINT[id]||h;
+  for(let i=0;i<27;i++){const n=WHITE.indexOf(i);
+    if(n>=0) keyEls[i].querySelector(".g").textContent=n<8?(r?"REC":"NEW"):"MUTE";
+    else keyEls[i].querySelector(".t").textContent=(r?RECBLK:BLK)[BLACK.indexOf(i)]}
+  $("zones").firstElementChild.textContent=r?"PLAY + RECORD A DRUM (HOLD: ERASE)":"NEW DRUM";
+}
 const btnEls={};
 function buildPanel(){
   const E=$("encs"),K=$("knobs");
-  knob(E,"SELECT · DIV",true,0,()=>(X.sim_knob(15)?DIVT:DIVN)[X.sim_knob(5)]||"",null,()=>"SELECT · "+(X.sim_knob(13)?"B":"A")+" DIV");
-  knob(E,"ALGO · STEPS",true,1,()=>X.sim_knob(6),null,()=>"ALGO · "+(X.sim_knob(13)?"B":"A")+" STEPS");
-  knob(E,"PRESETS · BPM",true,6,()=>X.sim_knob(4));
+  const R=()=>X.sim_knob(17);
+  knob(E,"SELECT · DIV",true,0,()=>R()?(X.sim_knob(20)>40?"LAST":String(X.sim_knob(20)).padStart(2,"0")):(X.sim_knob(15)?DIVT:DIVN)[X.sim_knob(5)]||"",null,()=>R()?"SELECT · PATTERN":"SELECT · "+(X.sim_knob(13)?"B":"A")+" DIV");
+  knob(E,"ALGO · STEPS",true,1,()=>R()?STY[X.sim_knob(21)]:X.sim_knob(6),null,()=>R()?"ALGO · STYLE":"ALGO · "+(X.sim_knob(13)?"B":"A")+" STEPS");
+  knob(E,"PRESETS · BPM",true,6,()=>R()?X.sim_knob(19):X.sim_knob(4),null,()=>R()?"PRESETS · "+SYN[X.sim_knob(18)]+" STEPS":"PRESETS · BPM");
   ["K1 D.ENERGY","K2 D.PROB","K3 ENERGY","K4 PROB"].forEach((l,i)=>knob(K,l,false,2+i,()=>X.sim_knob(i),()=>X.sim_knob(i)/100,
     i>=2?()=>(i===2?"K3 SYN ENERGY":"K4 SYN PROB"):null));
   const BT=$("btns");
   for(const [id,l,h] of BUTTONS){
     const b=document.createElement("div");b.className="b";b.innerHTML=`<span class="led"></span><div class="l">${l}</div><div class="h">${h}</div>`;
-    pressable(b,()=>{b.classList.add("dn");X.sim_button(id,1)},()=>{b.classList.remove("dn");X.sim_button(id,0)},true);
+    pressable(b,()=>{b.classList.add("dn");X.sim_button(id,1);touchNow()},()=>{b.classList.remove("dn");X.sim_button(id,0);touchNow()},true);
     BT.appendChild(b);btnEls[id]=b;
   }
   buildKeys();buildSound();
@@ -528,7 +563,7 @@ function buildKeys(){
       el.innerHTML=`<span class="t">${DRUMS[n%8]}</span><span class="g">${n<8?"NEW":"MUTE"}</span>`;wi++}
     else{const n=BLACK.indexOf(i);el.className="k";el.style.left=`calc(${wi*W}% - ${W*0.32}%)`;el.style.width=(W*0.64)+"%";
       el.innerHTML=`<span class="t">${BLK[n]}</span>`}
-    pressable(el,()=>{el.classList.add("dn");X.sim_key(i)},()=>el.classList.remove("dn"),false);
+    pressable(el,()=>{el.classList.add("dn");heardNow();X.sim_keydown(i,1);touchNow()},()=>{el.classList.remove("dn");heardNow();X.sim_keydown(i,0);touchNow()},false);
     kb.appendChild(el);keyEls[i]=el;
   }
   $("zones").innerHTML=`<span style="width:50%">NEW DRUM</span><span style="width:50%">MUTE DRUM</span>`;
@@ -564,6 +599,7 @@ function frame(ms){
   for(const id in btnEls) btnEls[id].classList.toggle("on",!!led(+id));
   for(let i=0;i<27;i++) keyEls[i].classList.toggle("lit",!!led(14+i));
   for(const f of knobEls) f();
+  showMode();
   requestAnimationFrame(frame);
 }
 
@@ -576,7 +612,7 @@ $("start").addEventListener("pointerdown",async e=>{
   X.sim_nts($("ntsOn").checked?3:0);
   t0=ctx.currentTime+.05-X.sim_samples()/FS;started=true;$("start").remove();
 });
-document.addEventListener("keydown",e=>{if(e.code==="Space"&&started&&e.target===document.body){e.preventDefault();if(!e.repeat)X.sim_button(12,1)}});
+document.addEventListener("keydown",e=>{if(e.code==="Space"&&started&&e.target===document.body){e.preventDefault();if(!e.repeat){X.sim_button(12,1);touchNow()}}});
 document.addEventListener("keydown",e=>{if(e.key==="Shift"&&started&&!e.repeat)X.sim_button(11,1)});
 document.addEventListener("keyup",e=>{if(e.key==="Shift"&&started)X.sim_button(11,0)});
 document.addEventListener("keyup",e=>{if(e.code==="Space"&&started&&e.target===document.body){e.preventDefault();X.sim_button(12,0)}});

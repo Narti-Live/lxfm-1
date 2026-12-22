@@ -47,34 +47,55 @@ static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
 #include "tk_gen.c"
 #include "tk_seq.c"
 
-/* ---- flash: kept in a memory image the page stores in the browser */
-static uint8_t flash_img[10 * 4096];
+/* ---- flash: kept in a memory image the page stores in the browser (from the REC bank to the last settings sector).
+ * sim_cut: the tests' power cut: that many more flash operations work, the one after is torn, then nothing does */
+#define SIM_FL0 0xC8000u
+#ifndef SIM_TRACE
+#define SIM_TRACE(x) ((void)(x))
+#endif
+static uint8_t flash_img[22 * 4096];
+static int32_t sim_cut = -1;
+static uint32_t sim_erase_playing;
+static int sim_cut_now(void)                        /* 0: works, 1: torn, 2: dead */
+{
+    if (sim_cut < 0)
+        return 0;
+    if (!sim_cut)
+        return 2;
+    return --sim_cut ? 0 : 1;
+}
 static int ts_read(uint32_t off, void *dst, uint32_t n)
 {
     uint32_t i;
-    if (off < 0xD4000u || off + n > 0xD4000u + sizeof flash_img)
+    if (off < SIM_FL0 || off + n > SIM_FL0 + sizeof flash_img)
         return -1;
     for (i = 0; i < n; i++)
-        ((uint8_t *)dst)[i] = flash_img[off - 0xD4000u + i];
+        ((uint8_t *)dst)[i] = flash_img[off - SIM_FL0 + i];
     return 0;
 }
 static int ts_erase(uint32_t off)
 {
     uint32_t i;
-    if (off < 0xD4000u || off + 4096u > 0xD4000u + sizeof flash_img)
+    int c = sim_cut_now();
+    if (off < SIM_FL0 || off + 4096u > SIM_FL0 + sizeof flash_img)
         return -1;
-    for (i = 0; i < 4096u; i++)
-        flash_img[off - 0xD4000u + i] = 0xFF;
-    return 0;
+    sim_erase_playing += sq.playing;
+    if (sq.playing && sim_erase_playing < 4u) SIM_TRACE(off);
+    for (i = 0; i < 4096u && c < 2; i++)            /* (torn: every other byte still what it was) */
+        if (!c || (i & 1u))
+            flash_img[off - SIM_FL0 + i] = 0xFF;
+    return c ? -1 : 0;
 }
 static int ts_prog(uint32_t off, const void *src, uint32_t n)
 {
     uint32_t i;
-    if (off < 0xD4000u || off + n > 0xD4000u + sizeof flash_img)
+    int c = sim_cut_now();
+    if (off < SIM_FL0 || off + n > SIM_FL0 + sizeof flash_img)
         return -1;
-    for (i = 0; i < n; i++)
-        flash_img[off - 0xD4000u + i] &= ((const uint8_t *)src)[i];
-    return 0;
+    for (i = 0; i < n && c < 2; i++)                /* (torn: the first half of it) */
+        if (!c || i < n / 2u)
+            flash_img[off - SIM_FL0 + i] &= ((const uint8_t *)src)[i];
+    return c ? -1 : 0;
 }
 #include "tk_store.c"
 
@@ -102,7 +123,8 @@ static void plat_led(uint32_t id, int on)
 static uint32_t plat_ms(void) { return sim_ms; }
 static uint32_t plat_lock(void) { return 0; }
 static void plat_unlock(uint32_t f) { (void)f; }
-static int plat_playing_save_ok(void) { return 1; }
+static int plat_playing_save_ok(void) { return !(sq.rec && sq.playing); }   /* (the page has no flash to wait for; in REC as
+                                                                              * the FM-1: SAVE only while stopped) */
 /* the tuner's clock in the page: the audio's own time, as samples x 24 MHz / 44.1 kHz (the page passes "now") */
 static uint32_t sim_now_ticks, sim_now_s;
 static uint32_t tt_plat_now(void) { return sim_now_ticks; }
@@ -140,6 +162,12 @@ static void plat_tune_view(uint32_t lane, uint32_t *note, uint32_t *seq, uint32_
     *t_on = sim_log[best].t[lane];
 }
 static void plat_flash_sync(void) {}
+/* REC: the keys held, and when each closed in the time of what is heard (the page: sim_now; the tests set it) */
+static uint32_t sim_down, sim_key_t[27], sim_heard_q8;
+static uint32_t plat_notes_down(void) { return sim_down; }
+static uint32_t plat_key_q8(uint32_t k) { return sim_key_t[k]; }
+static uint32_t plat_now_q8(void) { return sim_heard_q8; }
+static int plat_lcd_busy(void) { return 0; }
 #include "tk_tune.c"
 #include "tk_ui.c"
 
@@ -153,6 +181,11 @@ EXPORT void sim_init(uint32_t seed)
     mo_init();
     ui_init(seed);
     ui.dirty = 1;
+}
+EXPORT void sim_boot(uint32_t seed)                 /* as the FM-1 powers on: GEN or REC first */
+{
+    ui_ask = 1;
+    sim_init(seed);
 }
 EXPORT uint32_t sim_samples(void) { return sim_s; }
 EXPORT void sim_block(void)                         /* 256 samples of time: sequencer + the jack's MIDI line */
@@ -178,6 +211,15 @@ EXPORT void sim_button(uint32_t id, uint32_t down)
         in_released |= m, in_btn &= ~m;
 }
 EXPORT void sim_key(uint32_t k) { in_notes |= 1u << k; }
+EXPORT void sim_keydown(uint32_t k, uint32_t down)  /* a key held (REC) */
+{
+    if (down && !((sim_down >> k) & 1u)) {
+        sim_down |= 1u << k;
+        sim_key_t[k] = sim_heard_q8;
+        in_notes |= 1u << k;
+    } else if (!down)
+        sim_down &= ~(1u << k);
+}
 EXPORT void sim_enc(uint32_t e, int32_t steps) { in_enc[e] += steps; }
 EXPORT uint32_t sim_leds_lo(void) { return (uint32_t)leds; }
 EXPORT uint32_t sim_leds_hi(void) { return (uint32_t)(leds >> 32); }
@@ -199,6 +241,8 @@ EXPORT uint32_t sim_knob(uint32_t i)
     case 8: return sq.k.dch; case 9: return sq.k.l[0].ch; case 10: return sq.pat.style; case 11: return sq_dlen();
     case 12: return sq.k.l[1].ch; case 13: return ui.focus; case 14: return ui.page; case 15: return sq.k.trip;
     case 16: return ui_nts_ch();
+    case 17: return sq.rec; case 18: return rc.syn; case 19: return rc.p.len[rc.syn]; case 20: return rc.slot;
+    case 21: return rc.gstyle;
     default: return 0;
     }
 }
@@ -207,5 +251,6 @@ EXPORT void sim_nts(uint32_t ch) { ui_nts_set(ch <= 16u ? ch : 0u, ui_nts_oct())
 EXPORT void sim_now(uint32_t s)                    /* the sample being heard now */
 {
     sim_now_s = s;
+    sim_heard_q8 = s << 8;
     sim_now_ticks = tt_plat_ticks_of_sample(s);
 }

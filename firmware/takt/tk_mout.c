@@ -181,6 +181,13 @@ static void mo_serialize(uint32_t start_q8, uint32_t b)
 static void mo_render(int32_t *out, uint32_t n, uint32_t s0)
 {
     uint32_t i;
+    /* Times wrap every 6 min and are compared by their difference, so none may grow old: after 3 min of silence "free
+     * since" read as "busy until", and the first notes after a long stop waited up to 3 min in the queue. While the
+     * line is idle its times follow the clock, a minute behind; a status byte is sent anew after a silence */
+    if (mo.r == mo.w && (int32_t)((s0 << 8) - mo.free_q8) > (int32_t)(MO_FS * 60u * 256u)) {
+        mo.free_q8 = (s0 << 8) - MO_FS * 60u * 256u;
+        mo.run = 0;
+    }
     for (i = 0; i < n; i++) {
         uint32_t s = (s0 + i) << 8, ahead = s + ((TK_KL + 1u) << 8);
         int32_t acc, v;

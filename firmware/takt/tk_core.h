@@ -184,3 +184,4 @@ static void tk_knobs_default(tk_knobs_t *k)
     k->root = 7; k->scale = 0;
     k->dch = 10; k->clock = 0; k->evolve = 0; k->mutes = 0; k->trip = 0;
 }
+#include "tk_rec.h"

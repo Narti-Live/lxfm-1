@@ -957,17 +957,18 @@ static void mel_lock(tk_mstep_t *best, uint32_t style)
                 best[s] = best[s - per];
     }
 }
+static uint8_t tk_hold_var;                         /* 1: the line keeps the pattern's harmony (var), REC */
 static void tk_gen_melody(tk_pat_t *p, uint32_t lane, uint32_t seed)
 {
     static tk_mstep_t keep[TK_MMAX], best[TK_MMAX];
     static uint8_t f[TK_MMAX], cur[TK_MMAX];
     uint32_t c, h, s, bd = 0, n;
     lane &= 1u;
-    if (p->style == ST_HOUSE && lane == 0u) {       /* HOUSE: a new chord line brings a new progression too */
+    if (p->style == ST_HOUSE && lane == 0u && !tk_hold_var) {       /* HOUSE: a new chord line brings a new progression too */
         tk_seed(seed ^ 0x484F5553u);
         p->var = (uint8_t)((p->var & 0xF0u) | hs_pick_prog(hs_flav_of(p), p->var & 15u));
     }
-    if (tk_cell_style(p->style) && lane == 0u) {   /* techno: a new SYN A line chooses its pitches: the scale, or a
+    if (tk_cell_style(p->style) && lane == 0u && !tk_hold_var) {   /* techno: a new SYN A line chooses its pitches: the scale, or a
                                                      * cell (both lines play it) */
         static const uint8_t PCT[TK_NSTYLE] = {55, 45, 25, 60, 0, 0, 0, 35, 0, 0};
         static const uint8_t W[TK_NSTYLE][TK_NCELL] = {   /* each style's cells: weights */
@@ -985,7 +986,7 @@ static void tk_gen_melody(tk_pat_t *p, uint32_t lane, uint32_t seed)
         }
         p->var = (uint8_t)((p->var & 15u) | (c << 4));
     }
-    if (p->style == ST_TRIP && lane == 0u) {        /* a new Nyx line brings a new progression (the bass follows it) */
+    if (p->style == ST_TRIP && lane == 0u && !tk_hold_var) {        /* a new Nyx line brings a new progression (the bass follows it) */
         uint32_t pr;
         tk_seed(seed ^ 0x54524950u);
         do
