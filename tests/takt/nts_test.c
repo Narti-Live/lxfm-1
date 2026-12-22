@@ -193,10 +193,11 @@ int main(void)
         sq.k.scale = 0;
     }
 
-    /* 2b. a pitch cell: the NTS-1 holds the bare tone (an open fifth on ROOT + FIFTH), never a scale chord */
+    /* 2b. a pitch cell: the NTS-1 holds the bare tone (an open fifth on ROOT + FIFTH), never a scale chord; from 35 % energy the cell's own
+     * dissonant chord on its root */
     {
         static const uint8_t CS[] = {ST_HYPNO, ST_PEAK, ST_MINIMAL, ST_GROOVE};
-        uint32_t c, d;
+        uint32_t c, d, colour = 0;
         for (k = 0; k < sizeof CS; k++)
             for (c = 1; c <= TK_NCELL; c++)
                 for (d = 0; d < 7u; d++) {
@@ -204,10 +205,24 @@ int main(void)
                     uint32_t ty;
                     m.on = 1, m.deg = (uint8_t)d, m.chord = 2;
                     sq.pat.style = CS[k], sq.pat.var = (uint8_t)(c << 4);
+                    sq.k.l[0].energy = 20;
                     ty = sq_nts_type(&m);
-                    CHECK(ty == (c == 2u ? CW_FIFTH : CW_ROOT), "cell %s: %s on the NTS-1", TK_CELL_NAME[c - 1u],
-                          TK_CW_NAME[ty % CW_NCH]);
+                    CHECK(ty == (c == 2u ? CW_FIFTH : CW_ROOT), "cell %s, low energy: %s on the NTS-1",
+                          TK_CELL_NAME[c - 1u], TK_CW_NAME[ty % CW_NCH]);
+                    sq.k.l[0].energy = 60;
+                    ty = sq_nts_type(&m);
+                    if (c != 2u) {                  /* every voice a tone of the cell */
+                        uint32_t vv, q, mask = 0;
+                        for (q = 0; q < 7u; q++)
+                            mask |= 1u << TK_CELLS[c - 1u][q];
+                        for (vv = 0; vv < 4u; vv++)
+                            if (TK_CW_CHORDS[ty][vv] != 99)
+                                CHECK((mask >> ((TK_CELLS[c - 1u][d] + (uint32_t)TK_CW_CHORDS[ty][vv]) % 12u)) & 1u,
+                                      "cell %s deg %u: %s leaves the cell", TK_CELL_NAME[c - 1u], d, TK_CW_NAME[ty]);
+                        colour += ty != CW_ROOT;
+                    }
                 }
+        CHECK(colour > 0u, "the dissonant chords come up");
         sq.pat.var = 0;
     }
 

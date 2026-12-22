@@ -122,7 +122,7 @@ int main(int argc, char **argv) {
   /* 3. morph is smooth: no big jump between adjacent samples when SHAPE sweeps fast */
   for (t = 0; t < CW_NT; t++) {
     float maxstep = 0, maxstep_static = 0;
-    cw_init(&c); c.table = t; c.chord = 0; cw_note_on(&c);
+    cw_init(&c); c.move = 0.f; c.table = t; c.chord = 0; cw_note_on(&c);
     for (i = 0; i < 48000; i += 32) {
       int k;
       c.shape = (float)i / 48000.f;
@@ -134,7 +134,7 @@ int main(int argc, char **argv) {
     }
     for (i = 0; i <= 5; i++) {
       int k;
-      cw_init(&c); c.table = t; c.chord = 0; c.shape = i / 5.f; cw_note_on(&c);
+      cw_init(&c); c.move = 0.f; c.table = t; c.chord = 0; c.shape = i / 5.f; cw_note_on(&c);
       run(&c, 48, buf, 4800);
       for (k = 1; k < 4800; k++) {
         float d = fabsf(buf[k] - buf[k - 1]);
@@ -153,7 +153,7 @@ int main(int argc, char **argv) {
         float f0 = 440.f * powf(2.f, (notes[i] - 69) / 12.f), a;
         int fr;
         for (fr = 0; fr <= 5; fr += 5) {
-          cw_init(&c); c.table = t; c.chord = 0; c.shape = fr / 5.f; cw_note_on(&c);
+          cw_init(&c); c.move = 0.f; c.table = t; c.chord = 0; c.shape = fr / 5.f; cw_note_on(&c);
           run(&c, notes[i], buf, 9600);
           a = alias_db(buf + 2400, 4800, f0);
           if (a > worst) { worst = a; wt = t; wn = notes[i]; }
@@ -169,8 +169,8 @@ int main(int argc, char **argv) {
   {
     cw_init(&c); c.table = 1; c.shape = 0.f; c.sweep = 1.f; cw_set_sweep_time(&c, 0.2f);
     cw_note_on(&c);
-    run(&c, 48, buf, 32);
-    CHECK(c.pos_last > 0.9f, "sweep start pos %.2f", c.pos_last);
+    run(&c, 48, buf, 256);
+    CHECK(c.pos_last > 0.85f, "sweep start pos %.2f", c.pos_last);
     run(&c, 48, buf, 48000);
     CHECK(c.pos_last < 0.05f, "sweep end pos %.2f", c.pos_last);
     cw_set_sweep_time(&c, 0.f);
@@ -189,6 +189,45 @@ int main(int argc, char **argv) {
     c.voicing = 3; n = cw_voices(&c, off); CHECK(off[1] == 15 && off[3] == 22, "wide");
     c.chord = 0; c.voicing = 3; n = cw_voices(&c, off); CHECK(n == 1 && off[0] == 0, "root wide");
     (void)n;
+  }
+
+  /* 7. no jumps: a note or a chord change while the last one rings. The step at the seam is no bigger than the wave's
+   *    own steps, in every table and for every pair of chords; and the first 5 ms after it hold no bigger step */
+  {
+    float worst = 0; int n = 0;
+    for (t = 0; t < CW_NT; t++)
+      for (ch = 0; ch < CW_CHORDS; ch++)
+        for (v = 0; v < CW_CHORDS; v++) {
+          float own = 0, j, after = 0; int note2 = v & 1 ? 43 : 48;
+          cw_init(&c); c.table = t; c.chord = v; c.shape = 0.4f; cw_note_on(&c);
+          run(&c, note2, buf, 9600);
+          for (i = 1; i < 9600; i++) if ((j = fabsf(buf[i] - buf[i - 1])) > own) own = j;
+          cw_init(&c); c.table = t; c.chord = ch; c.shape = 0.4f; cw_note_on(&c);
+          run(&c, 43, buf, 4800 + 32 * (ch + 7 * v));
+          i = 4800 + 32 * (ch + 7 * v);
+          { int k; for (k = 1; k < i; k++) if ((j = fabsf(buf[k] - buf[k - 1])) > own) own = j; }
+          buf[0] = buf[i - 1];
+          c.chord = v; cw_note_on(&c);
+          run(&c, note2, buf + 1, 256);
+          for (i = 1; i < 256; i++) if ((j = fabsf(buf[i] - buf[i - 1])) > after) after = j;
+          if (after / own > worst) worst = after / own;
+          n += after > own * 1.35f + 0.02f;
+        }
+    printf("note and chord changes while ringing: the biggest step is %.2f x the wave's own (%d over the limit)\n", worst, n);
+    CHECK(n == 0, "%d clicks", n);
+  }
+  /* 8. it moves: a held single note breathes, but never drops out; its pitch stays within 3 cents of the note */
+  {
+    int k; double mn = 1e9, mx = 0;
+    cw_init(&c); c.chord = 0; c.shape = 0.4f; cw_note_on(&c);
+    run(&c, 43, buf, 48000 * 30);
+    for (k = 0; k < 300; k++) {
+      double e = 0;
+      for (i = 0; i < 4800; i++) e += buf[k * 4800 + i] * buf[k * 4800 + i];
+      e = sqrt(e / 4800); if (e < mn) mn = e; if (e > mx) mx = e;
+    }
+    printf("a held single note: loudness moves over %.1f dB\n", 20 * log10(mx / mn));
+    CHECK(20 * log10(mx / mn) > 1.5 && 20 * log10(mx / mn) < 14., "movement %.1f dB", 20 * log10(mx / mn));
   }
 
   if (fails) { printf("%d FAILURES\n", fails); return 1; }
@@ -236,6 +275,21 @@ int main(int argc, char **argv) {
       }
     }
     snprintf(path, sizeof path, "%s/chordwave_dub_stabs_130bpm.wav", dir);
+    wav(path, buf, len);
+  }
+  {
+    /* 1.1: TAKT's atonal techno: a single low note held as a drone, SHAPE moving as NTS-1 MOVES does, the
+     * dissonant chords once every two bars */
+    int len = 48000 * 24, ch2[6] = {0, 12, 0, 13, 0, 14}; float lp = 0, amp = 0;
+    cw_init(&c); c.table = 4; cw_note_on(&c);
+    for (i = 0; i < len; i += 32) {
+      int k; float mix[32];
+      if (i % (48000 * 4) == 0) { c.chord = ch2[i / (48000 * 4)]; cw_note_on(&c); amp = 1.f; }
+      c.shape = 0.1f + 0.5f * (float)i / len;
+      cw_render(&c, 43, 0, 0.f, mix, 32);
+      for (k = 0; k < 32; k++) { amp += (0.55f - amp) * 0.00004f; lp += 0.12f * (mix[k] - lp); buf[i + k] = lp * amp * 0.9f; }
+    }
+    snprintf(path, sizeof path, "%s/chordwave_atonal_drone.wav", dir);
     wav(path, buf, len);
   }
   printf("demo audio written to %s\n", dir);

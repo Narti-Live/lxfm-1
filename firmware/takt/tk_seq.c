@@ -422,9 +422,17 @@ static uint32_t sq_nts_type(const tk_mstep_t *m)
     uint32_t mask = 0, root = sc[m->deg % 7u], i, n, st = sq.pat.style;
     if (st == ST_DUB)
         return CW_DUB;
-    if (tk_cell_of(&sq.pat))                        /* a pitch cell: the NTS-1 holds the bare tone (ROOT + FIFTH: an
-                                                     * open fifth), the cell's colour stays in the lines */
-        return (sq.pat.var >> 4) == 2u ? CW_FIFTH : CW_ROOT;
+    if (tk_cell_of(&sq.pat)) {                      /* a pitch cell: on the cell's own root its dissonant chord, once
+                                                     * SYN A's energy is up (from 35 %); below that and on its other
+                                                     * tones the bare tone, which CHORDWAVE 1.1 plays as a wide drone.
+                                                     * So the clash comes and goes, and never leaves the cell */
+        static const uint8_t CC[TK_NCELL] = {CW_ROOT, CW_FIFTH, CW_FLAT2, CW_TRITONE, CW_TRITONE, CW_FLAT9, CW_TRITONE,
+                                             CW_MINOR};
+        uint32_t c = (sq.pat.var >> 4) - 1u;
+        if (c == 1u)                                /* (ROOT + FIFTH: always an open fifth) */
+            return CW_FIFTH;
+        return TK_CELLS[c][m->deg % 7u] == 0u && sq.k.l[0].energy >= 35u ? CC[c] : CW_ROOT;
+    }
     if (st == ST_DEEP)
         return CW_MIN9;
     if (st == ST_HOUSE)                             /* (the pattern's flavour: deep 9ths, the dub chord, else 7ths) */
