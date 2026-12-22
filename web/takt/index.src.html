@@ -86,7 +86,7 @@ select{background:#1b1c1e;color:var(--print);border:1px solid #3a3b3f;border-rad
 <div id="scroller" aria-label="scroll the page"><div class="th"></div></div>
 <main>
 <header>
-  <h1>TAKT <span style="font-size:15px;letter-spacing:.2em;color:var(--print2)">1.0</span></h1>
+  <h1>TAKT <span style="font-size:15px;letter-spacing:.2em;color:var(--print2)">1.0.1</span></h1>
   <div class="sub">The FM-1 firmware's own sequencer and tuner, running in your browser: a Vermona DRM1-style kit, an analog-style SYN A and a 303-style SYN B.</div>
 </header>
 
@@ -132,7 +132,9 @@ select{background:#1b1c1e;color:var(--print);border:1px solid #3a3b3f;border-rad
     <div><b>4</b> T-8 delay in time: GLO → CLOCK OUT → <b>CLOCK ONLY</b> (tempo without start / stop, so the T-8's own pattern stays still), and on the T-8: MENU → dSyn ON. ON also sends start and stop.</div>
     <div><b>5</b> Tuner: Nyx audio out → a <b>mono</b> 3.5 mm cable → FM-1 MIDI IN. Start with the Nyx's volume low and raise it until the tuner shows a note. A stereo cable won't work. Let the Nyx warm up 10 minutes. Vibrato and reverb MIX to zero. Tune <b>OSC 1 alone</b> (OSC 2 LVL at 0) with TUNE, then <b>OSC 2 alone</b> (OSC 1 LVL at 0) with DTN. An octave off counts as in tune. WRONG NOTE or UNSTEADY with both oscillators up means OSC 2 is fighting OSC 1. The MIDI IN loads the signal, so don't send the same Nyx output to the PA at the same time: use a mixer aux send, or re-patch after tuning.</div>
     <div><b>5a</b> NYX FILTER (GLO → SYNTH MOVES): one patch cable on the Nyx, <b>MOD → CUT</b>. TAKT sends the mod wheel (CC 1) and the Nyx's MOD jack opens the filter over where its CUTOFF knob sits: with SYN A's energy, breathing over 16 bars (in a CLASSIC breakdown: closed, opening through the build-up, wide on the drop). FILTER RANGE sets how far.</div>
-    <div><b>5b</b> NTS-1 MOVES (GLO → SYNTH MOVES, on by default): TAKT slowly turns the NTS-1's SHAPE (CC 54, the CHORDWAVE table) over 32 bars and its CUTOFF (CC 43) with SYN A's energy, breathing over 64 bars, one small step at a time. The chord stays, the sound moves.</div>
+    <div><b>5b</b> NTS-1 MOVES (GLO → SYNTH MOVES, on by default): TAKT slowly turns the NTS-1's SHAPE (CC 54, the CHORDWAVE table) over 32 bars, its CUTOFF (CC 43) with SYN A's energy, breathing over 64 bars, and lets the DELAY's feedback and mix (CC 31, 33) and the REVERB's mix (CC 36) drift over 40, 56 and 72 bars. LOW, MID or HIGH sets how far; OFF leaves the knobs to you. The delay's time is always yours. The chord stays, the sound moves.</div>
+    <div><b>5f</b> TENSION: hold <b>SEQ</b> and turn <b>K2</b> (on a computer: hold Shift and turn K2). It gets there by itself, 16 bars up, 8 bars back: the bass thins to its anchors, SYN A fills in and rings longer, the percussion thickens, the open hats close, the filters open a little. No riser, no roll, and the kick never changes. Turn it back to 0 and everything returns.</div>
+    <div><b>5g</b> SLOW EVOLVE (GLO → SOUND, on by default): every 16 bars one small detail changes, a percussion hit a 16th later, a ghost, a hat, a note's length. After four it goes back the same way, home after 128 bars. Never the kick, the snare, the clap or a pitch. A pattern you make or change yourself becomes the new home.</div>
     <div><b>5c</b> PITCH CELLS (HYPNO, PEAK, MINIMAL, GROOVE, sometimes DUB): a new SYN A line may leave the scale for a few pitches, sometimes one, often two or three, with the minor 2nd, the tritone or the flat 9th: ONE TONE, ROOT + FIFTH, FLAT 2, TRITONE, DIMINISHED, FLAT 9, TT + 5, PHRYGIAN 4. Both lines play it; the screen names it. The groove, the space and the filter carry the track, not a tune.</div>
     <div><b>5e</b> HOUSE (black key 5): the house room for the techno crowd. Each new drum pattern leans one way, shown on the screen: <b>JACK HOUSE</b> (Chicago: rimshots, organ stabs in 3-3-2, the off-beat bass), <b>DEEP HOUSE</b> (minor 9ths held or pushed a 16th early, congas, a clave, a chunky bass with a passing note), <b>DUB HOUSE</b> (one stab and its echoes, long round bass, rims and claps thrown into the delay), <b>HYPNOTIC HOUSE</b> (one chord, a rolling bass between the kicks, loops of 5 and 7). The off-beat open hat drives it; the clap sits a few ms behind the kick; the chords and the bass move together on a progression of 1, 2 or 4 chords, and a new SYN A line brings a new progression with a new bass. K1 brings the layers: under 20 % kick and open hat, 20-40 % clap, feel hats, first percussion, 40-70 % shaker and the rest, from 70 % the ride, extra claps, push kicks. Open at 50-60 %, peak at 80-100 %.</div>
     <div><b>5d</b> GIG BREAKDOWN STYLE (GLO → GIG): <b>STRIPS</b> (default) takes one part out for BREAKDOWN BARS (2, 4 or 8): the hats, next time the bass, then the kick (4 bars at most), at the same energy, back on the one. No riser, no build-up. <b>CLASSIC</b>: the kick out for 8, 16 or 32 bars, a build-up, a drop.</div>
@@ -247,7 +249,7 @@ function initNts(){
   const dl=ctx.createDelay(2), fb=ctx.createGain(), wet=ctx.createGain(), lp=filt("lowpass",2200,.5), hp=filt("highpass",300,.5);
   fb.gain.value=.42; wet.gain.value=.35;
   ntsBus.connect(master); ntsBus.connect(dl); dl.connect(lp); lp.connect(hp); hp.connect(fb); fb.connect(dl); hp.connect(wet); wet.connect(master);
-  window._ntsDelay=dl;
+  window._ntsDelay=dl; window._ntsFb=fb; window._ntsWet=wet;
 }
 /* NTS-1 MOVES: CC 43 (CUTOFF) moves the filter around its knob, CC 54 (SHAPE) the wavetable's brightness and width */
 let ntsCut=64, ntsShape=64;
@@ -255,6 +257,8 @@ function ntsCutHz(){return S.ntscut*Math.pow(2,(ntsCut-64)/30)}
 function ntsCC(d1,d2,t){
   if(d1===43){ntsCut=d2;for(const v of ntsVoices) if(!v.rel) v.f.frequency.setTargetAtTime(ntsCutHz(),t,.2)}
   else if(d1===54){ntsShape=d2;for(const v of ntsVoices) if(!v.rel){v.f.Q.setTargetAtTime(.7+ntsShape/40,t,.2);v.o.forEach((x,i)=>x.detune.setTargetAtTime((i?1:-1)*(3+ntsShape/5),t,.3))}}
+  else if(d1===31&&window._ntsFb) window._ntsFb.gain.setTargetAtTime(Math.min(.72,d2/127),t,.3);
+  else if(d1===33&&window._ntsWet) window._ntsWet.gain.setTargetAtTime(d2/90,t,.3);
 }
 function ntsOn(n,vel,t){
   if(!ntsBus) return;
@@ -568,6 +572,8 @@ $("start").addEventListener("pointerdown",async e=>{
   t0=ctx.currentTime+.05-X.sim_samples()/FS;started=true;$("start").remove();
 });
 document.addEventListener("keydown",e=>{if(e.code==="Space"&&started&&e.target===document.body){e.preventDefault();if(!e.repeat)X.sim_button(12,1)}});
+document.addEventListener("keydown",e=>{if(e.key==="Shift"&&started&&!e.repeat)X.sim_button(11,1)});
+document.addEventListener("keyup",e=>{if(e.key==="Shift"&&started)X.sim_button(11,0)});
 document.addEventListener("keyup",e=>{if(e.code==="Space"&&started&&e.target===document.body){e.preventDefault();X.sim_button(12,0)}});
 /* the scroll slider: drag the thumb, or touch the track to jump there */
 (function(){

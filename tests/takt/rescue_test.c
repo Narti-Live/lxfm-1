@@ -125,6 +125,7 @@ int main(void)
 
     /* ---- it crashes again 20 s later: no circles, it asks */
     blocks(secs_blocks(20));
+    sum0 = pat_sum(&ui.cur);                        /* (SLOW EVOLVE may have moved a detail) */
     restart(0);
     blocks(secs_blocks(2));
     CHECK(!sq.playing && ui.page == 4u && lg.offer_src == 2u, "crashed twice within a minute: it asks");

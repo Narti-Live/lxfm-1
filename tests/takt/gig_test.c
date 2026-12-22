@@ -100,7 +100,7 @@ int main(int argc, char **argv)
             hats_bar = bass_bar = 0;
             if (pat != lastpat && nbars > 0u) {
                 changes++;
-                if (b % P != 0u && !(gr.drop_bar == b))
+                if (b % P != 0u && !(ui.slowev && b % 16u == 0u) && !(gr.drop_bar == b))
                     pat_off_phrase++;
             }
             lastpat = pat;

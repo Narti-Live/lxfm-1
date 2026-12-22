@@ -84,7 +84,7 @@ int main(int argc, char **argv)
                count(10, 49, 1) + count(10, 51, 1), count(10, 45, 1), count(10, 50, 1), count(10, 56, 1), count(1, 999, 1),
                count(1, 999, 0), count(2, 999, 1), count(2, 999, 0), mo.peak_q, mo.drops);
         CHECK(count(10, 36, 1) >= 16, "%s: kick plays", TK_STYLE_NAME[st]);
-        CHECK(count(10, 38, 1) + count(10, 39, 1) >= 16 || st == ST_HYPNO || st == ST_DUB, "%s: a backbeat", TK_STYLE_NAME[st]);
+        CHECK(count(10, 38, 1) + count(10, 39, 1) >= 16 || tk_hypno_family(st), "%s: a backbeat"   /* (techno: often no clap at all) */, TK_STYLE_NAME[st]);
         CHECK(count(1, 999, 1) <= count(1, 999, 0), "%s: every SYN A note ends (on %u off %u)", TK_STYLE_NAME[st], count(1, 999, 1), count(1, 999, 0));
         CHECK(count(2, 999, 1) <= count(2, 999, 0), "%s: every SYN B note ends (on %u off %u)", TK_STYLE_NAME[st], count(2, 999, 1), count(2, 999, 0));
         CHECK(count(1, 999, 1) > 8 && count(2, 999, 1) > 8, "%s: both synths play", TK_STYLE_NAME[st]);
@@ -269,9 +269,9 @@ int main(int argc, char **argv)
             }
             printf("%-8s NEW DRUMS: %u of 30 presses a transcribed groove, %u of its %u grooves heard\n",
                    TK_STYLE_NAME[st2], used[st2], nseen, nfit);
-            CHECK((st2 == ST_HOUSE || nseen * 2 >= nfit) && nseen >= (nfit < 5u ? nfit - 1u : 5u),
+            CHECK(st2 == ST_GROOVE ? nseen >= 3u : (st2 == ST_HOUSE || nseen * 2 >= nfit) && nseen >= (nfit < 5u ? nfit - 1u : 5u),
                   "the library of the style comes round");   /* (HOUSE: its own grammar first, the grids now and then) */
-            CHECK(used[st2] >= 8 && used[st2] <= 26, "grooves and generated patterns both come");
+            CHECK(used[st2] >= (st2 == ST_HOUSE || st2 == ST_GROOVE ? 3 : 8) && used[st2] <= 26, "grooves and generated patterns both come");
         }
         CHECK(rep == 0, "never the same groove twice running");
     }

@@ -23,7 +23,7 @@ static uint32_t fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL: " __VA_ARGS__); printf("\n"); } } while (0)
 
 /* what reached the NTS-1's channel */
-static uint32_t n_moves, n_jump, last_sh = 255;
+static uint32_t n_fx, n_fxhigh, n_moves, n_jump, last_sh = 255;
 static uint32_t n_on, n_cc, n_cc_bad, n_cc_late, n_overlap, n_other, sounding, root_off_ok, root_off_n, a_chords;
 static uint32_t alt = 255u, alt_wrong, cc_gap_max, last_cc_ds;
 static uint32_t types[CW_NCH];
@@ -61,6 +61,9 @@ static void scan(uint32_t ch)
                     n_jump++;
                 if (d1 == 54u)
                     last_sh = d2;
+            } else if (d1 == 31u || d1 == 33u || d1 == 36u) {   /* the delay's feedback and mix, the reverb's mix */
+                n_fx++;
+                n_fxhigh += d2 > (d1 == 31u ? 84u : 60u);
             } else if (d1 != 123u)
                 n_other++;
         } else if (ty == 0x90u && d2) {
@@ -262,6 +265,7 @@ int main(void)
         CHECK(alt_wrong == 0u, "the NTS-1's ALT holds the right chord at every root (%u wrong)", alt_wrong);
         CHECK(n_cc < n_on, "CC 55 only when the chord changes (%u CC for %u chords)", n_cc, n_on);
         CHECK(n_cc_bad == 0u && n_other == 0u, "only CC 55 values TAKT knows (%u bad, %u other)", n_cc_bad, n_other);
+        CHECK(n_fx > 0u && n_fxhigh == 0u, "NTS-1 MOVES: the effects drift, never too wet (%u, %u high)", n_fx, n_fxhigh);
         CHECK(n_moves > 0u && n_jump == 0u, "NTS-1 MOVES: SHAPE glides a step at a time (%u moves, %u jumps)", n_moves,
               n_jump);
         CHECK(n_overlap == 0u, "one note at a time (%u overlaps)", n_overlap);

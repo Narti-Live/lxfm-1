@@ -11,6 +11,7 @@
  *   white keys 9-16  mute that drum
  *   black keys 1-10  style, chill to hard: TRIP HOP DUB DEEP MINIMAL HOUSE ELECTRO BREAKS HYPNO PEAK GROOVE
  *   black key 11     HIGH ENERGY on/off: the whole pattern, hats on every 16th, the bass rolling on 16ths
+ *   SEQ held + K2    TENSION: builds (16 bars) or lets go (8 bars) by itself
  *   K1 drum energy   K2 drum probability   K3 melody energy   K4 melody probability
  *   SELECT melody division   ALGORITHM melody length   PRESETS tempo 80-160
  * The platform (takt.c on the FM-1, web/takt_sim.c in the browser) gives plat_* below. */
@@ -70,7 +71,8 @@ typedef struct {
     uint32_t flash_ms;
     /* SYNTH MOVES and the GIG safety (saved in the flags byte) */
     uint8_t nyxf;                                   /* NYX FILTER: CC 1 moves the Nyx's filter (MOD -> CUT) */
-    uint8_t ntsmv;                                  /* NTS-1 MOVES: CC 54 + 43 move the NTS-1's SHAPE and CUTOFF */
+    uint8_t ntsmv;                                  /* NTS-1 MOVES: its SHAPE, CUTOFF, DELAY and REVERB drift slowly */
+    uint8_t slowev;                                 /* SLOW EVOLVE: one small detail every 16 bars, and back */
     uint8_t acid;                                   /* ACID MOVES: in a GIG, SYN B's accents and slides follow the set */
     uint8_t hstop;                                  /* HOLD TO STOP: 0 in a GIG, 1 always, 2 off */
     uint8_t sguard;                                 /* STYLE KEYS: 0 twice in a GIG, 1 once */
@@ -250,7 +252,8 @@ typedef struct {
                                                      * ui_syn_flags; 0 = every default */
     tk_pat_t cur;
     tk_gig_t gig;                                   /* (version 7) */
-    uint8_t x[4];                                   /* (version 8) x[0] T-8 SIDECHAIN's channel (0 off); the rest 0 */
+    uint8_t x[4];                                   /* (version 8) x[0] T-8 SIDECHAIN's channel (0 off); x[1] the second
+                                                     * flags byte (ui_syn_flags2); the rest 0 */
 } tk_save0_t;                                       /* object 0 */
 static union {
     tk_save0_t s0;
@@ -274,6 +277,13 @@ static uint8_t ui_flags(void)
     return (uint8_t)((sq.voices[0] < 2u ? 1u : 0u) | (sq.voices[1] >= 2u ? 2u : 0u) | (ui.nyxf ? 4u : 0u) |
                      (ui.acid ? 8u : 0u) | ((ui.hstop & 3u) << 4) | (ui.sguard ? 64u : 0u) | (ui.ntsmv ? 0u : 128u));
 }
+/* the second flags byte (0 = every default): bits 0-1 NTS-1 MOVES' depth (0 MID, 1 LOW, 2 HIGH), 2 SLOW EVOLVE off */
+static void ui_syn_flags2(uint8_t f)
+{
+    sq.ntsmv_depth = (uint8_t)((f & 3u) > 2u ? 0u : f & 3u);
+    ui.slowev = (uint8_t)!((f >> 2) & 1u);
+}
+static uint8_t ui_flags2(void) { return (uint8_t)((sq.ntsmv_depth & 3u) | (ui.slowev ? 0u : 4u)); }
 static int ui_save(void)
 {
     tk_save0_t *s0 = &ui_sv.s0;
@@ -285,7 +295,7 @@ static int ui_save(void)
     s0->cur = ui.cur;
     s0->gig = ui.gig;
     s0->gig.on = 0;                                 /* GIG MODE is switched on for the night, not saved on */
-    s0->x[0] = sq.sc_ch, s0->x[1] = s0->x[2] = s0->x[3] = 0;
+    s0->x[0] = sq.sc_ch, s0->x[1] = ui_flags2(), s0->x[2] = s0->x[3] = 0;
     return ts_save(0, s0, sizeof *s0);
 }
 static int ui_load(void)
@@ -320,6 +330,7 @@ static int ui_load(void)
         ui.gig = s0->gig;
         ui.gig.on = 0;
         ui_syn_flags(s0->syn);
+        ui_syn_flags2(s0->ver >= 8u ? s0->x[1] : 0u);
         if (ui.gig.len5 < 6u || ui.gig.len5 > 72u || ui.gig.bpm0 < 80u || ui.gig.bpm1 < 80u)
         {
             uint8_t scr = (uint8_t)(s0->gig.screen % 3u);
@@ -365,7 +376,7 @@ typedef struct {
     tk_knobs_t k;
     tk_gig_t gig;
     gig_run_t run;
-    uint8_t focus, flags, nyx_range, pad;
+    uint8_t focus, flags, nyx_range, flags2;
     tk_pat_t pat;
 } tk_rescue_t;
 static tk_rescue_t ui_rescue TK_NOINIT;
@@ -391,6 +402,7 @@ static void ui_rescue_save(uint32_t armed)
     R->run = gr;
     R->focus = ui.focus;
     R->flags = ui_flags();
+    R->flags2 = ui_flags2();
     R->pat = ui.cur;
     R->crc = ui_rescue_crc();
     R->magic = TK_RESCUE_MAGIC;
@@ -429,6 +441,7 @@ static void ui_rescue_resume(void)                  /* the RAM copy: exactly whe
     gr = R->run;
     ui.focus = R->focus & 1u;
     ui_syn_flags(R->flags);
+    ui_syn_flags2(R->flags2);
     ui.cur = R->pat;
     sq.pat = ui.cur;
     ui_resume_at(R->ds, R->el_q8);
@@ -451,7 +464,7 @@ typedef struct {
     uint32_t magic, sess, seq, crc;                 /* crc: everything after it */
     uint64_t el_q8;
     uint32_t ds, drums_ms, synth_ms, brk_ms;
-    uint8_t playing, style, focus, flags, gig_live, nyx_range, pad[2];
+    uint8_t playing, style, focus, flags, gig_live, nyx_range, flags2, pad;
     tk_knobs_t k;
     tk_gig_t gig;
 } tk_logrec_t;
@@ -523,6 +536,7 @@ static void lg_write(uint32_t playing)
     r.style = ui.cur.style;
     r.focus = ui.focus;
     r.flags = ui_flags();
+    r.flags2 = ui_flags2();
     r.gig_live = gr.live;
     r.nyx_range = ui.gig.spare[0];
     r.k = sq.k;
@@ -585,6 +599,7 @@ static void ui_offer_resume(void)
     sq.k = r->k;
     ui.gig = r->gig;
     ui_syn_flags(r->flags);
+    ui_syn_flags2(r->flags2);
     ui.focus = r->focus & 1u;
     ui.cur.style = r->style < TK_NSTYLE ? r->style : ST_HYPNO;
     tk_gen_drums(&ui.cur, ui_newseed());            /* the pattern itself did not survive: a new one, same style */
@@ -677,6 +692,7 @@ static void ui_init(uint32_t seed)
     gig_default(&ui.gig);
     tk_knobs_default(&sq.k);
     ui_syn_flags(0);
+    ui_syn_flags2(0);
     if (ui_load() != 0) {                           /* nothing saved: a fresh hypnotic pattern */
         ui.cur.style = ST_HYPNO;
         tk_gen_drums(&ui.cur, ui_newseed());
@@ -698,7 +714,7 @@ static uint32_t ui_nyx_range(void) { return ui.gig.spare[0] ? ui.gig.spare[0] : 
  * explained in two lines. */
 enum { G_GIG, G_GLEN, G_GBPM0, G_GBPM1, G_GE0, G_GE1, G_GE2, G_GPEAK, G_GPHR, G_GDRUM, G_GSYN, G_GBRK, G_GBLEN, G_GBUILD,
        G_GFILL, G_GDROP, G_GEVO, G_GFOL, G_GEND, G_GHAND, G_GSTOP, G_GSTYLE,
-       G_STYLE, G_ROOT, G_SCALE, G_SWING, G_DSTEPS,
+       G_STYLE, G_ROOT, G_SCALE, G_SWING, G_DSTEPS, G_SLOWEV,
        G_CR, G_CRSPAN, G_ACH, G_AOCT, G_AVOX, G_BCH, G_BOCT, G_BVOX, G_NTS, G_NTSOCT, G_T8SC,
        G_NYXF, G_NYXR, G_ACID, G_NTSMV,
        G_DCH, G_OUT, G_CLOCK, G_POL, G_LEVEL, G_EDGE,
@@ -732,8 +748,9 @@ static const g_row_t G_ROW[G_N] = {
     {"STYLE", GS_SOUND, "THE GENRE, CHILL TO HARD", "(OR BLACK KEYS 1-10)"},
     {"KEY", GS_SOUND, "THE ROOT NOTE OF", "BOTH SYNTHS"},
     {"SCALE", GS_SOUND, "THE NOTES THE", "SYNTHS USE"},
-    {"SWING", GS_SOUND, "AUTO: THE STYLE'S OWN", "50: STRAIGHT"},
+    {"SWING", GS_SOUND, "DRUMS + SYNTHS TOGETHER", "AUTO: THE STYLE'S OWN"},
     {"DRUM LOOP", GS_SOUND, "STEPS BEFORE THE DRUMS REPEAT", "AUTO: AS LONG AS THE PATTERN"},
+    {"SLOW EVOLVE", GS_SOUND, "ONE SMALL DETAIL EVERY", "16 BARS, THEN BACK AGAIN"},
     {"CALL + RESPONSE", GS_SYN, "HOW SYN A AND SYN B", "ANSWER EACH OTHER"},
     {"CALL LENGTH", GS_SYN, "HOW LONG ONE", "SYNTH TALKS"},
     {"SYN A CHANNEL", GS_SYN, "MIDI CHANNEL OF", "SYN A (NYX: 1)"},
@@ -748,7 +765,7 @@ static const g_row_t G_ROW[G_N] = {
     {"NYX FILTER", GS_MOVES, "PATCH NYX MOD TO CUT:", "TAKT MOVES ITS FILTER"},
     {"FILTER RANGE", GS_MOVES, "HOW FAR TAKT OPENS IT", "OVER YOUR CUTOFF KNOB"},
     {"ACID MOVES", GS_MOVES, "GIG: T-8 ACCENTS + SLIDES", "FOLLOW THE SET; RIDE CUTOFF"},
-    {"NTS-1 MOVES", GS_MOVES, "TAKT TURNS THE NTS-1'S", "SHAPE + CUTOFF, SLOWLY"},
+    {"NTS-1 MOVES", GS_MOVES, "SHAPE, CUTOFF, DELAY AND", "REVERB DRIFT: HOW FAR"},
     {"DRUM CHANNEL", GS_MIDI, "MIDI CHANNEL OF", "THE DRM1 (10)"},
     {"MIDI OUT", GS_MIDI, "HEADPHONE JACK + USB,", "OR USB ONLY"},
     {"CLOCK OUT", GS_MIDI, "CLOCK ONLY: TEMPO, NO", "START (T-8 DELAY SYNC)"},
@@ -868,7 +885,8 @@ static void ui_glo_value(uint32_t row, char *b)
         str_cpy(b + str_len(b), " %", 3);
         break;
     case G_ACID: str_cpy(b, ui.acid ? "IN A GIG" : "OFF", 16); break;
-    case G_NTSMV: ui_onoff(b, ui.ntsmv); break;
+    case G_SLOWEV: ui_onoff(b, ui.slowev); break;
+    case G_NTSMV: str_cpy(b, !ui.ntsmv ? "OFF" : sq.ntsmv_depth == 1u ? "LOW" : sq.ntsmv_depth == 2u ? "HIGH" : "MID", 8); break;
     case G_BVOX: fmt_int(b, sq.voices[1]); break;
     case G_NTS:                                     /* "OFF", "CH 3", "CH 1 TAKEN" (another synth or the drums) */
         if (!ui_nts_ch()) {
@@ -1008,7 +1026,15 @@ static void ui_glo_change(uint32_t row, int32_t d)
         break;
     case G_NYXR: ui.gig.spare[0] = ui_step8(ui_nyx_range(), d * 5, 10, 100); break;
     case G_ACID: ui.acid = ui_step8(ui.acid, d, 0, 1); break;
-    case G_NTSMV: ui.ntsmv = ui_step8(ui.ntsmv, d, 0, 1); break;
+    case G_SLOWEV: ui.slowev = ui_step8(ui.slowev, d, 0, 1); break;
+    case G_NTSMV: {                                 /* OFF, LOW, MID, HIGH */
+        static const uint8_t DEP[4] = {0, 1, 0, 2};
+        uint8_t v = ui_step8((uint8_t)(!ui.ntsmv ? 0u : sq.ntsmv_depth == 1u ? 1u : sq.ntsmv_depth == 2u ? 3u : 2u), d, 0, 3);
+        ui.ntsmv = v != 0u;
+        if (v)
+            sq.ntsmv_depth = DEP[v];
+        break;
+    }
     case G_BVOX: sq.voices[1] = ui_step8(sq.voices[1], d, 1, 2); break;
     case G_NTS: {                                   /* OFF, CH 1..16: a channel another synth or the drums use is
                                                      * skipped */
@@ -1277,6 +1303,41 @@ static void gig_poll(void)
             gr.state = GS_HAND;
 }
 
+/* ------------------------------------------------------------------ SLOW EVOLVE
+ * Every 16 bars one small detail changes (tk_evolve_one); after four of them they go again, one at a time, until the
+ * pattern is itself: away and home in 128 bars, then a different way out. Yours comes first: a pattern you made,
+ * varied or recalled since is the new home. Not with EVOLVE (LFO) on, which is the quick version */
+static tk_pat_t ev_home TK_BIG;
+static struct { uint32_t bar, crc, seed[4]; uint8_t thr[4], k, back; } ev;
+static uint32_t ev_crc(void) { return ts_crc32(&ui.cur, (uint32_t)sizeof ui.cur); }
+static void ui_evolve_poll(void)
+{
+    uint32_t bar = gig_bar_now(), i;                /* (the bar being heard) */
+    if (!sq.playing || !ui.slowev || sq.k.evolve) {
+        ev.crc = 0, ev.bar = bar;
+        return;
+    }
+    if (bar == ev.bar)
+        return;
+    ev.bar = bar;
+    if (bar % 16u != 15u || sq.next_ready)          /* (made in the bar before, heard on the one) */
+        return;
+    if (!ev.crc || ev.crc != ev_crc())
+        ev_home = ui.cur, ev.k = ev.back = 0;
+    if (!ev.back) {
+        ev.seed[ev.k] = ui_newseed();
+        ev.thr[ev.k] = (uint8_t)(25u + sq.k.denergy * 230u / 100u);
+        if (++ev.k >= 4u)
+            ev.back = 1;
+    } else if (--ev.k == 0u)
+        ev.back = 0;
+    ui.cur = ev_home;
+    for (i = 0; i < ev.k; i++)
+        tk_evolve_one(&ui.cur, ev.seed[i], ev.thr[i]);
+    ev.crc = ev_crc();
+    ui_commit(2);
+}
+
 /* ------------------------------------------------------------------ SYNTH MOVES
  * NYX FILTER: CC 1 on SYN A's channel, 0 .. RANGE % of 127; the Nyx turns it into 0-5 V on its MOD jack, patched to
  * CUT it opens the filter over where the CUTOFF knob sits. It follows SYN A's energy (K3), breathing a little over
@@ -1304,7 +1365,7 @@ static void ui_moves_poll(void)
     }
     }
     {
-        int32_t v = (int32_t)lvl + breath;
+        int32_t v = (int32_t)lvl + breath + (int32_t)sq_ten() * 35 / 100;   /* (TENSION opens it too) */
         v = v < 0 ? 0 : v > 100 ? 100 : v;
         sq.cc1_target = (uint8_t)((uint32_t)v * ui_nyx_range() * 127u / 10000u);
     }
@@ -1449,7 +1510,17 @@ static void ui_input(void)
         ui_knob(&sq.k.denergy, d1, 2, 0, 100, "DRUM ENERGY ");
         ui_knob2(0, d3, "SYN ENERGY ");             /* K3, K4: both synths, always the same */
     }
-    ui_knob(&sq.k.dprob, plat_enc(ME_K2), 2, 0, 100, "DRUM PROB ");
+    if (ui.seq_down) {                              /* SEQ held + K2: TENSION, reached slowly (tk_seq.c) */
+        int32_t dk = plat_enc(ME_K2);
+        uint8_t v = sq.ten_t;
+        if (dk) {
+            ui.seq_used = 1;
+            ui_knob(&v, dk, 5, 0, 100, ui_clampi((int32_t)v + dk * 5, 0, 100) > (int32_t)sq_ten() ? "TENSION UP " :
+                    "TENSION DOWN ");
+            sq.ten_t = v;
+        }
+    } else
+        ui_knob(&sq.k.dprob, plat_enc(ME_K2), 2, 0, 100, "DRUM PROB ");
     ui_knob2(1, plat_enc(ME_K4), "SYN PROB ");
 
     /* hold-modifiers */
@@ -1610,6 +1681,7 @@ static void ui_input(void)
             tt_poll(note, seq, t);
     }
     gig_poll();
+    ui_evolve_poll();                               /* (after the GIG: its changes come first) */
     ui_moves_poll();
     ui_rescue_poll();
     lg_poll();

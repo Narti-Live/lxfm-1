@@ -899,7 +899,7 @@ static uint32_t mfp_dist(const uint8_t *a, const uint8_t *b)
 /* SPACE (Berghain, Tresor): the tension comes from rhythm and sound, not from a busy line or an acid squelch.
  *   SYN B (the T-8) is a dark bass: an accent only now and then (more of them as the energy rises), a slide only
  *   near full energy;
- *   SYN A plays at most 3 core hits a bar; the rest of its line waits for the energy (65-95 %), and a third of the
+ *   SYN A plays at most 3 core hits a bar; the rest of its line waits for the energy (72-95 %), and a third of the
  *   time the line is one hit in two bars, an event, not a riff */
 static void mel_space(tk_mstep_t *M, uint32_t lane, uint32_t style)
 {
@@ -931,7 +931,7 @@ static void mel_space(tk_mstep_t *M, uint32_t lane, uint32_t style)
     for (b = 0; b < 4u; b++)
         for (s = b * 16u, n = 0; s < b * 16u + 16u; s++)
             if (M[s].on && M[s].prio < 160u && ++n > 3u)
-                M[s].prio = (uint8_t)(160u + tk_rr(80u));   /* (the rest of the line comes in from 65 %) */
+                M[s].prio = (uint8_t)(190u + tk_rr(55u));   /* (the rest of the line comes in from 72 %) */
 }
 static void mel_lock(tk_mstep_t *best, uint32_t style)
 {
@@ -997,7 +997,7 @@ static void tk_gen_melody(tk_pat_t *p, uint32_t lane, uint32_t seed)
     for (s = 0; s < TK_MMAX; s++)
         keep[s] = p->m[lane][s];
     mfp_of(keep, cur);
-    for (c = 0; c < 8u || (bd < 4u && c < 24u); c++) {   /* (a line too close to one of the set: more takes) */
+    for (c = 0; c < 8u || (bd < 16u && c < 24u); c++) {   /* (a line too close to one of the set: more takes) */
         uint32_t m, d;
         for (s = 0; s < TK_MMAX; s++)
             p->m[lane][s] = keep[s];
@@ -1007,8 +1007,11 @@ static void tk_gen_melody(tk_pat_t *p, uint32_t lane, uint32_t seed)
             mel_vary(p->m[lane], p->style, lane);
         if (lane && tk_hypnotic_style(p->style))   /* techno bass: within the octave, never root - octave - root */
             for (s = 0; s < TK_MMAX; s++)
-                if (p->m[1][s].on && p->m[1][s].deg >= 7u)
-                    p->m[1][s].deg = (uint8_t)(p->m[1][s].deg - 7u);
+                if (p->m[1][s].on) {
+                    if (p->m[1][s].deg >= 7u)
+                        p->m[1][s].deg = (uint8_t)(p->m[1][s].deg - 7u);
+                    p->m[1][s].jmp = 255u;          /* (no jump up as the energy rises, either) */
+                }
         if (tk_hypnotic_style(p->style) || p->style == ST_GROOVE)
             mel_space(p->m[lane], lane, p->style);
         mel_lock(p->m[lane], p->style);
@@ -1017,6 +1020,7 @@ static void tk_gen_melody(tk_pat_t *p, uint32_t lane, uint32_t seed)
         for (h = 0; h < n; h++)
             if ((d = mfp_dist(f, tk_set.mel[lane][h])) < m)
                 m = d;
+        m = taste_mark(m * 4u, taste_line(p->m[lane], p, lane));   /* (times 4: a mark is finer than a step) */
         if (!c || m > bd) {
             bd = m;
             for (s = 0; s < TK_MMAX; s++)

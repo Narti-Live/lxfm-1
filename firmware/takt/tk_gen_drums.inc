@@ -842,6 +842,8 @@ static void drums_once0(tk_pat_t *p, uint32_t seed)
     kick_rule(p);
 }
 
+static uint32_t tk_pop16(uint32_t x) { uint32_t n = 0; while (x) n += x & 1u, x >>= 1; return n; }
+static int tk_hypno_family(uint32_t st) { return st == ST_HYPNO || st == ST_PEAK || st == ST_DUB || st == ST_MINIMAL; }
 /* TECHNO LAYERS (PEAK, MINIMAL): what the underground builds a groove from instead of more sounds:
  *   - a Euclidean loop of 3, 5 or 7 16ths on the metal / rim voice over the four: its accent lands somewhere new
  *     every bar, forward motion with nothing added;
@@ -885,12 +887,68 @@ static void techno_layers(tk_pat_t *p)
             }
     }
 }
+/* DEEP TECHNO DRUMS (HYPNO, PEAK, MINIMAL, DUB): fewer parts, each with a reason to be there.
+ *   - the second kick: DRUM 1 low, one, two or three hits a bar in the gaps before the four (the and or the a of 2
+ *     and 4, a push into the one): the kick seems to roll without a rumble under it;
+ *   - one part on a loop that is not a bar: 5, 7, 9, 11 or 13 16ths over the four, so the groove takes minutes to
+ *     come round;
+ *   - then the parts are counted: MINIMAL keeps two or three, the others three, of percussion, second hat, snare and clap. The
+ *     low drum and the odd loop stay first, the rest go by lot */
+static void techno_deep(tk_pat_t *p)
+{
+    static const uint8_t LO[8][3] = {{6, 14, 99}, {7, 15, 99}, {14, 99, 99}, {3, 14, 99}, {7, 10, 99}, {6, 11, 14},
+                                     {10, 99, 99}, {2, 7, 15}};
+    static const uint8_t ODD[5] = {5, 7, 9, 11, 13};
+    static const uint8_t PART[6] = {V_DRUM1, V_DRUM2, V_MULTI, V_HH2, V_SNARE, V_CLAP};
+    uint32_t st = p->style, keep = st == ST_MINIMAL ? 2u + tk_rr(2u) : 3u, stay = 0, live = 0, i, b, s, n;
+    if (!tk_hypno_family(st))
+        return;
+    if (tk_chance(st == ST_HYPNO ? 35 : 50)) {      /* the second kick */
+        const uint8_t *g = LO[tk_rr(8u)];
+        uint32_t vel = 76u + tk_rr(18u);
+        tk_clear(&p->d[V_DRUM1]);
+        for (b = 0; b < 4u; b++)
+            for (i = 0; i < 3u && g[i] != 99u; i++)
+                tk_hit(&p->d[V_DRUM1], b * 16u + g[i], vel - i * 9u, i ? 80u + i * 35u : 45u, 250u, 0);
+        stay |= 1u << V_DRUM1;
+    }
+    n = 0;                                          /* is there an odd loop already? */
+    for (i = 1; i < 4u; i++) {
+        const tk_dtrk_t *t = &p->d[PART[i]];
+        if (t->len && t->len < 16u && t->len % 4u) {
+            for (s = 0; s < t->len; s++)
+                n += t->s[s].vel != 0u;
+            if (n) {
+                stay |= 1u << PART[i];
+                break;
+            }
+        }
+    }
+    if (!n) {                                       /* no: the high drum or the metal gets one */
+        uint32_t v = tk_chance(50) ? V_DRUM2 : V_MULTI, len = ODD[tk_rr(5u)];
+        tk_euclid_loop(&p->d[v], 1u + tk_rr(len > 7u ? 3u : 2u), len, tk_rr(len), 74u, 60u + tk_rr(40u), 115u);
+        stay |= 1u << v;
+    }
+    for (i = 0; i < 6u; i++) {
+        for (s = 0; s < TK_DMAX && !p->d[PART[i]].s[s].vel; s++)
+            ;
+        live |= (uint32_t)(s < TK_DMAX) << PART[i];
+    }
+    while (tk_pop16(live) > keep) {
+        i = PART[tk_rr(6u)];
+        if (!((live >> i) & 1u) || ((stay >> i) & 1u))
+            continue;
+        tk_clear(&p->d[i]);
+        live &= ~(1u << i);
+    }
+}
 static void drums_once(tk_pat_t *p, uint32_t seed)
 {
     drums_once0(p, seed);
-    if (p->style == ST_PEAK || p->style == ST_MINIMAL) {
+    if (tk_hypno_family(p->style)) {
         tk_seed(seed ^ 0x7E4Cu);
         techno_layers(p);
+        techno_deep(p);
     }
 }
 
@@ -907,7 +965,6 @@ static TK_BIG struct {
     tk_pat_t cand, best;
 } tk_set;
 
-static uint32_t tk_pop16(uint32_t x) { uint32_t n = 0; while (x) n += x & 1u, x >>= 1; return n; }
 static void dfp_of(const tk_pat_t *p, tk_dfp_t *f)
 {
     uint32_t v, s;
@@ -976,6 +1033,7 @@ static void tk_gen_drums(tk_pat_t *p, uint32_t seed)
         if (tk_groove_last >= 0 && m >= 40u && p->style != ST_HOUSE)   /* the transcribed grooves first, when they
                                                                          * are new enough (HOUSE: its own grammar) */
             m += 20u;
+        m = taste_mark(m, taste_drums(&tk_set.cand));   /* (tk_gen_taste.inc) */
         if (!c || m > best) {
             best = m;
             tk_set.best = tk_set.cand;
