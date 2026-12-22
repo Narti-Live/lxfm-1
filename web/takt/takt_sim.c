@@ -197,7 +197,9 @@ EXPORT void sim_block(void)                         /* 256 samples of time: sequ
 }
 EXPORT void sim_ui(uint32_t ms)
 {
-    sim_ms = ms;
+    if ((int32_t)(ms - sim_ms) > 0)                 /* (a browser frame's time can lie before the touch just handled:
+                                                     * time never goes back, or every hold would be over at once) */
+        sim_ms = ms;
     ui_input();
     ui_leds();
     ui_draw();

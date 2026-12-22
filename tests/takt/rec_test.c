@@ -10,6 +10,30 @@ int main(void)
     uint32_t i, k, s, v, b, bad;
     setvbuf(stdout, 0, 2, 0);
     wipe();
+    /* ================================================= stopped: the first key starts the pattern, recorded on step 1 */
+    for (k = 0; k < 4u; k++) {
+        uint32_t l = k == 1u ? RL_T8 : k == 2u ? RL_NYX : RL_NTS, ch = k == 0u ? 9u : k == 1u ? 1u : k == 2u ? 0u : 2u, key = k ? BLACK[2] : WHITE[7];
+        wipe(), to_rec(60 + k);
+        if (k) rc.syn = l, ui_nts_set(3, 0);
+        run_ms(200), non = 0, b = heard();
+        key_at(b + 3000u, key, 1), key_at(b + 3000u + 90u * 11290u, key, 0);
+        for (i = 0; i < 100u && !sq.playing; i++) block();
+        CHECK(sq.playing, "a key while stopped does not start it");
+        grid0 = sq.next_q8 - sq.tick * sq_tick_q8();
+        run_to(step_t(47));
+        for (bad = 0, i = 0; i < 3u; i++) bad += count_on(ch, k ? 200 : 39, step_t(i * 16u) - six() / 2u, step_t(i * 16u) + six() * 15u) != 1u;
+        CHECK(!bad && (k ? rc.p.s[l][0].n : rc.p.d[V_CLAP][0].vel), "stopped, key %u: it does not loop from step 1", k);
+        stop(), rc.lock = 1, b = heard(), key_at(b + 3000u, key, 1), key_at(b + 3000u + 9000u, key, 0), run_ms(300);
+        CHECK(!sq.playing, "locked: a key must not start it");
+    }
+    {   /* a clock that steps back (a browser's) is no hold */
+        wipe(), to_rec(70), play(), run_ms(400);
+        sim_keydown(WHITE[7], 1), sim_ui(sim_ms + 20), sim_ui(sim_ms - 6), sim_ui(sim_ms + 2);
+        for (k = 0, i = 0; i < 16u; i++) k += rc.p.d[V_CLAP][i].vel != 0u;
+        CHECK(k == 1u, "the clock stepped back: the hit was erased");
+        sim_keydown(WHITE[7], 0), run_ms(100);
+    }
+    wipe();
     /* ================================================= the choice at power-on */
     power(1, 1);
     CHECK(ui.page == 5u && !sq.rec, "no choice at power-on");

@@ -13,7 +13,7 @@ static void rc_mode(uint32_t rec)
     ui.page = 0;
     ui_say("MODE ", rec ? "REC" : "GEN");
     if (rec)
-        ui.thint = "PLAY, THEN HIT THE KEYS";
+        ui.thint = "HIT A KEY: IT RECORDS";
 }
 /* page 5, at power-on: SELECT (or any knob) moves, PLAY takes it; OCT- is GEN, OCT+ or REC is REC, at once */
 static void rc_choice_input(uint32_t pr)

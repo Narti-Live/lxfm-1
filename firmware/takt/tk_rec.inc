@@ -154,6 +154,12 @@ static int rc_sounds(uint32_t v, uint32_t idx, uint32_t s16, int late)   /* does
         return 1;                                   /* (HIGH ENERGY plays it on every 16th) */
     return d->vel && d->prio <= thr;
 }
+static void rc_first_key(void)                      /* a key recorded while stopped: PLAY comes with it */
+{
+    rc_commit(1);
+    if (!sq.req_start)
+        ui_play_button();
+}
 static void rc_drum_down(uint32_t v, uint32_t k)
 {
     uint32_t f, t, s, idx, vel, open, p_q8 = plat_key_q8(k), at;
@@ -164,9 +170,20 @@ static void rc_drum_down(uint32_t v, uint32_t k)
         rc.edit_used = 1;
     open = acc && (v == V_HH1 || v == V_HH2) ? (uint32_t)DF_OPEN : 0u;
     f = plat_lock();
-    if (!sq.playing) {                              /* stopped: only to hear it */
+    if (!sq.playing && rc.lock) {                   /* stopped and locked: only to hear it */
         rc_live_drum(v, sq.now_q8, acc ? 123u : rc_play_vel(v, 0), open);
         plat_unlock(f);
+        return;
+    }
+    if (!sq.playing) {                              /* stopped: the pattern starts with this hit on its first step */
+        plat_unlock(f);
+        rc_undo_push();
+        rc.dk[v].pushed = 1;
+        rc.dk[v].s16 = 1;
+        rc.p.d[v][0].vel = (uint8_t)rc_vel(acc ? 123u : rc_play_vel(v, 0));
+        rc.p.d[v][0].flag = (uint8_t)open;
+        rc.dirty = 1;
+        rc_first_key();
         return;
     }
     s = rc_live_step(p_q8, &t, &late);
@@ -186,6 +203,11 @@ static void rc_drum_down(uint32_t v, uint32_t k)
         rc.p.d[v][idx].flag = (uint8_t)open;
         rc.dirty = 1;
         at = rc_commit(1);
+        if (rc_dprio(v, idx) > (v == V_KICK ? (sq.k.denergy >= 50u ? 255u : sq.k.denergy * 255u / 50u) :
+                                              25u + sq.k.denergy * 230u / 100u) && !sq.drive) {
+            ui_say("RECORDED: ", "TURN K1 UP");     /* (it is there, but the energy thins it out) */
+            ui.thint = "K1 LOW: IT IS SILENT";
+        }
     } else
         at = s - 1u;
     if (was) {                                      /* the pattern has it already: one hit, not two */
@@ -265,6 +287,19 @@ static void rc_note_down(uint32_t i, uint32_t k)
     if (l == RL_NTS)
         type = acc ? (uint32_t)CW_ROOT : rc.chord == RC_AUTO ? rc_auto_chord(semi % 12u) : rc.chord;
     vel = acc ? 127u : l == RL_NTS ? 100u : 96u;
+    if (!sq.playing && !rc.lock) {                  /* stopped: the pattern starts with this note on its first step */
+        rc_sstep_t *st;
+        rc_undo_push();
+        rc_write_out(l);
+        st = &rc.p.s[l][0];
+        st->n = (uint8_t)n, st->gate = 4;
+        st->fl = (uint8_t)((acc && l != RL_NTS ? RF_ACC : 0u) | (l == RL_NTS ? type << 2 : 0u));
+        rc.lk[l].keys = (uint16_t)(1u << i), rc.lk[l].rec = 1, rc.lk[l].idx = 0, rc.lk[l].n = (uint8_t)n;
+        rc.lk[l].p_q8 = p_q8, rc.lk[l].s16 = 0, rc.lk[l].ms = now;
+        rc.dirty = 1;
+        rc_first_key();
+        return;
+    }
     f = plat_lock();
     t = sq.now_q8;
     if (sq.playing) {
