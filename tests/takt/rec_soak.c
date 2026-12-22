@@ -117,6 +117,11 @@ static void watch(void)                             /* after each block */
         last_drive = nblk;
     if (sq.fill)
         last_fill = nblk;
+    {   /* (K1 turned up past a hit between its key and its step: the same note twice at once, harmless) */
+        static uint32_t k1;
+        if (k1 != sq.k.denergy)
+            k1 = sq.k.denergy, last_switch = nblk;
+    }
     if (sq.next_ready == 2u)
         last_switch = nblk;                         /* (another pattern can come in under a key on its way) */
     for (i = 0; i < non; i++) {

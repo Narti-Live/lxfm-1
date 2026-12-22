@@ -44,7 +44,7 @@ static struct {
     uint32_t nundo;
     rc_und_t undo[RC_UNDO];
     /* the fingers */
-    struct { uint32_t ms, s16; uint8_t down, done, pushed; } dk[TK_NV];
+    struct { uint32_t ms, s16, line; uint8_t down, done, pushed; } dk[TK_NV];
     struct {
         uint16_t keys;                              /* the black keys holding this synth's note */
         uint8_t rec, idx, n;                        /* it is recorded: at step idx, as n */
@@ -190,8 +190,13 @@ static void rc_drum_down(uint32_t v, uint32_t k)
     idx = s % RC_NS;
     was = rc_sounds(v, idx, s, late) || rc.dk[v].s16 == s + 1u;   /* (a second press on the same 16th: one hit) */
     rc.dk[v].s16 = s + 1u;
+    if (!(late == 2 && !rc.lock)) {                 /* (or on the line an earlier, late press sounds on: one hit) */
+        uint32_t line = late == 2 ? sq.r_ds + 2u : s + 1u;
+        was |= rc.dk[v].line == line;
+        rc.dk[v].line = line;
+    }
     if (late && ((s < sq.r_ds && rc_sounds(v, sq.r_ds % RC_NS, sq.r_ds, 1)) ||
-                 ((int32_t)(rc_next16() - sq.now_q8) < 20 * 44 * 256 && rc_sounds(v, (sq.r_ds + 1u) % RC_NS, sq.r_ds + 1u, 0))))
+                 ((late == 2 || (int32_t)(rc_next16() - sq.now_q8) < 20 * 44 * 256) && rc_sounds(v, (sq.r_ds + 1u) % RC_NS, sq.r_ds + 1u, 0))))
         was = 1;                                    /* (seen so late that its next hit is on its way: not two) */
     plat_unlock(f);
     vel = acc ? 123u : rc_play_vel(v, idx);
@@ -210,11 +215,17 @@ static void rc_drum_down(uint32_t v, uint32_t k)
         }
     } else
         at = s - 1u;
-    if (was) {                                      /* the pattern has it already: one hit, not two */
+    if (was || (late == 2 && !rc.lock)) {           /* the pattern has it already: one hit, not two; or it came too late
+                                                     * for its line: never off the grid, the next round plays it */
         sq.flash |= (uint8_t)(1u << v);
         return;
     }
     f = plat_lock();
+    /* a press of this drum still waiting for its line gives way: one hit on it */
+    (void)sq_unsent((sq.k.dch - 1u) & 15u, TK_NOTE[v], sq.now_q8);
+    (void)sq_unsent((sq.k.dch - 1u) & 15u, TK_NOTE_OPEN[v], sq.now_q8);
+    if (v == V_KICK && sq_sc_on())
+        (void)sq_unsent((sq.sc_ch - 1u) & 15u, 36u, sq.now_q8);
     if (!late && rec && (int32_t)(at - s) < 0 && rc_sounds(v, idx, s, 0))
         ;                                           /* the sequencer plays it, exactly on its step */
     else {
@@ -310,12 +321,14 @@ static void rc_note_down(uint32_t i, uint32_t k)
     join = l == RL_NYX && rc.lk[l].keys && sq.voices[0] >= 2u && sq.held[0][0] && !sq.held[0][1] &&
            (sq.playing ? rc.lk[l].s16 == s : now - rc.lk[l].ms < 60u);
     slide = l == RL_T8 && rc.lk[l].keys && !(sq.playing && rc.lk[l].s16 == s);
-    if (join)
-        rc_live_add(l, t, rc_midi(l, n), vel);
+    if (late == 2 && !rc.lock)
+        join = join && rc.lk[l].rec;                /* too late for its line: silent now, the next round plays it */
+    else if (join)
+        rc_live_add(l, late ? sq.now_q8 : t, rc_midi(l, n), vel);
     else
         rc_live_on(l, t, rc_midi(l, n), 0, vel, slide, type);
-    if (sq.playing)
-        sq.r_until[l] = s + 1u;                     /* (this 16th is your finger's, not the pattern's too) */
+    if (sq.playing && !(late == 2 && !rc.lock))
+        sq.r_until[l] = late == 2 ? sq.r_ds + 2u : s + 1u;   /* (this 16th is your finger's, not the pattern's too) */
     plat_unlock(f);
     if (rec) {
         rc_sstep_t *st;
@@ -1144,6 +1157,8 @@ static void rc_input(uint32_t down)
             sq_mel_release(l, sq.now_q8, 0);
             plat_unlock(f);
         }
+    for (l = 0; l < TK_NV && !sq.playing && !sq.req_start; l++)
+        rc.dk[l].s16 = rc.dk[l].line = 0;           /* (stopped: the count starts anew) */
     rc_punch_poll();
     if (!sq.playing && !sq.req_start && sq.next_ready)
         rc_commit(1);                               /* (stopped with a pattern waiting: it is the pattern now) */

@@ -602,6 +602,9 @@ static void lg_poll(void)
         if (!lg.was_playing) {
             lg.was_playing = 1;
             lg.seq = 0;
+            if (lg.erasing && lg.erase_i)           /* (started again while the log was being cleared: this set goes
+                                                     * where it is clear already, the rest at the next stop) */
+                lg.next = 0, lg.erase_i = 0;
             if (lg.offer_src == 0u && lg.erasing == 0u && lg.next == 0u)
                 lg.sess++;                          /* (a fresh log: a new session from the first record) */
             lg_write(1);

@@ -29,6 +29,7 @@ static void rc_nts_step(uint32_t t, uint32_t six_q8)
  * a 16th late is that 16th's (it sounds at once); from there on it is the next one's, and plays exactly on it. So a
  * finger a little ahead of the beat, as fingers are, is heard on the beat. Returns the 16th; *t when it sounds,
  * *late: the sequencer has been there already */
+#define RC_ONGRID (18u * 44u * 256u)                /* 18 ms: a hit this close after its 16th is heard as on it */
 static uint32_t rc_next16(void)                     /* when the next 16th is (Q8 samples), at the tempo of now */
 {
     uint32_t tq = sq_tick_q8();
@@ -55,6 +56,11 @@ static uint32_t rc_live_step(uint32_t p_q8, uint32_t *t, int *late)
     }
     if (s == sq.r_ds && (int32_t)(sq.r_t0 - sq.now_q8) > 0)
         *t = sq.r_t0;                               /* (a swung 16th is made before its time comes) */
+    else if (s != sq.r_ds || (int32_t)(sq.now_q8 - sq.r_t0) > (int32_t)RC_ONGRID) {
+        *late = 2;                                  /* too late to sound on its line: recorded there, heard from the next
+                                                     * round on. (Locked, with nothing recorded: on the next line, t) */
+        *t = (int32_t)(t1 - sq.now_q8) > 0 ? t1 : sq.now_q8;
+    }
     return s;
 }
 
