@@ -135,13 +135,14 @@ static void rc_main(int32_t oy)
 {
     rc_header(oy);
     rc_fast();
-    rc_grid(oy);
+    ui_line(oy);
     rc_fast();
-    rc_lane(RL_T8, 133 + oy, 18);
-    rc_lane(RL_NYX, 153 + oy, 18);
-    rc_lane(RL_NTS, 173 + oy, 18);
-    cv_rect(0, 193 + oy, 240, 1, tk_mix(2));
-    ui_main_knobs(196 + oy);
+    rc_grid(oy + MAIN_DY);
+    rc_fast();
+    rc_lane(RL_T8, 177 + oy, 13);
+    rc_lane(RL_NYX, 191 + oy, 13);
+    rc_lane(RL_NTS, 205 + oy, 13);
+    ui_main_knobs(220 + oy);
 }
 /* power-on: which of the two machines this is tonight */
 static void rc_choice_box(int32_t y, const char *name, const char *l1, const char *l2, int on)

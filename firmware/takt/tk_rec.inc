@@ -353,7 +353,7 @@ static void rc_fast(void)
     rc.apr |= pr, rc.arel |= rel;
     /* OCT- and OCT+: once, twice, held */
     if ((pr >> MB_HOME) & 1u)
-        rc.home_down = 1, rc.home_used = 0;
+        rc.home_down = 1, rc.home_used = (btn >> MB_SEQ) & 1u;
     if ((pr >> MB_EDIT) & 1u)
         rc.edit_down = 1, rc.edit_used = 0;
     if ((pr >> MB_SCL) & 1u)
@@ -1028,6 +1028,8 @@ static void rc_input(uint32_t down)
             ui_say("HOLD EDIT: ", "ACCENT");
         rc.edit_down = 0;
     }
+    if (((pr >> MB_HOME) & 1u) && ui.seq_down)      /* SEQ held + HOME: a new track begins (THE LINE) */
+        ui.seq_used = 1, tl_restart();
     if ((rel >> MB_HOME) & 1u) {
         if (rc.home_down && !rc.home_used)
             rc_undo();

@@ -371,6 +371,7 @@ static void ui_clock_txt(char *b, uint64_t el_q8)
  * audio for ~50 ms, so never while playing. A 4-hour log; a longer set keeps its last record.
  * And at every power-on: note-offs for every note on both synths' channels and All Notes Off (sq.panic), so nothing
  * hangs on from before. */
+#include "tk_line.inc"
 typedef struct {
     uint8_t on, slot, dirty, syn, gstyle, lock, chord, rmute;
     int8_t kshift[RC_NL];
@@ -396,6 +397,8 @@ typedef struct {
     gig_run_t run;
     uint8_t focus, flags, nyx_range, flags2;
     tk_pat_t pat;
+    int32_t tl_org;                                 /* THE LINE's start and its track */
+    uint32_t tl_n;
     rc_rescue_t rec;                                /* REC: its pattern and where it was (tk_rec_mode.inc) */
 } tk_rescue_t;
 static tk_rescue_t ui_rescue TK_NOINIT;
@@ -423,6 +426,7 @@ static void ui_rescue_save(uint32_t armed)
     R->flags = ui_flags();
     R->flags2 = ui_flags2();
     R->pat = ui.cur;
+    R->tl_org = tl.org, R->tl_n = tl.n0;
     rc_rescue_put(&R->rec);
     R->crc = ui_rescue_crc();
     R->magic = TK_RESCUE_MAGIC;
@@ -468,6 +472,7 @@ static void ui_rescue_resume(void)                  /* the RAM copy: exactly whe
     if (R->rec.on)
         rc_rescue_get(&R->rec);
     ui_resume_at(R->ds, R->el_q8);
+    tl.org = R->tl_org, tl.n0 = R->tl_n, tl.ask = 0;
     if (R->rec.on)
         sq.res_rz = R->rec.rz;
     ui_resume_gig(sq.res_ds / 16u);
@@ -494,6 +499,7 @@ typedef struct {
                                                      * pattern's number */
     tk_knobs_t k;
     tk_gig_t gig;
+    uint8_t tl_pos, tl_n;                           /* THE LINE: its bar and its track */
 } tk_logrec_t;
 typedef char lg_fits_[sizeof(tk_logrec_t) <= LG_REC ? 1 : -1];
 static struct {
@@ -566,6 +572,11 @@ static void lg_write(uint32_t playing)
     r.flags = ui_flags();
     r.flags2 = ui_flags2();
     r.gig_live = gr.live;
+    {
+        uint32_t n;
+        r.tl_pos = (uint8_t)tl_pos(tl_bar(), &n);
+        r.tl_n = (uint8_t)(n % TL_NCOL);
+    }
     r.rec = lg.last_rec = (uint8_t)rc_log_byte();
     r.nyx_range = ui.gig.spare[0];
     r.k = sq.k;
@@ -638,6 +649,12 @@ static void ui_offer_resume(void)
     ui_syn_flags(r->flags);
     ui_syn_flags2(r->flags2);
     ui.focus = r->focus & 1u;
+    {   /* (the set goes on from the next bar's one: so does the line) */
+        uint32_t b = r->ds ? (r->ds - 1u) / 16u : 0u;
+        tl_resume((r->ds + 15u) / 16u, r->tl_pos + (r->ds + 15u) / 16u - b, r->tl_n);
+        if (r->tl_pos + (r->ds + 15u) / 16u - b >= TL_BARS)
+            tl.n0++;
+    }
     if (r->rec & 0x80u) {                           /* REC: the pattern itself is in the bank */
         rc_log_resume(r->rec, &r->k);
         ui_resume_at(r->ds, r->el_q8);
@@ -1709,7 +1726,9 @@ static void ui_input(void)
         ui_dice_drums();
     if ((pr >> MB_OCTUP) & 1u)
         ui_dice_melody();
-    if ((pr >> MB_HOME) & 1u)
+    if (((pr >> MB_HOME) & 1u) && ui.seq_down)      /* SEQ held + HOME: a new track begins (THE LINE) */
+        ui.seq_used = 1, tl_restart();
+    else if ((pr >> MB_HOME) & 1u)
         ui_undo();
     if ((pr >> MB_EDIT) & 1u)
         ui_vary();
@@ -1784,6 +1803,7 @@ static void ui_tail(void)
         ui_evolve_poll();                           /* (after the GIG: its changes come first) */
     }
     ui_moves_poll();
+    tl_poll();
     ui_rescue_poll();
     lg_poll();
     if (sq.rec)
@@ -1957,7 +1977,7 @@ static void ui_popup(int32_t oy)
 {
     char t[24], v[24];
     uint32_t i, n;
-    int32_t y = 66 + oy, h = 108;
+    int32_t y = (ui.page ? 66 : 82) + oy, h = 108;    /* (the main page: under THE LINE, which stays in sight) */
     const tk_font_t *fv;
     if (!ui_toast_on())
         return;
@@ -2164,65 +2184,57 @@ static void ui_main_gig(int32_t y0)
     uint32_t len = gig_len_ms(g), now = gig_now_ms(), x, pk = len / 100u * g->peak;
     char b[28];
     if (!gr.live) {
-        tk_tab(0, y0 + 4, &TK_B16, "GIG", 1);
+        tk_tab(0, y0, &TK_B16, "GIG", 1);
         ui_hm(b, g->len5 * 5u);
-        tk_t(50, y0 + 2, &TK_B24, 1, b, tk_ink);
+        tk_t(50, y0, &TK_B24, 1, b, tk_ink);
         fmt_int(b, g->bpm0);
         str_cpy(b + str_len(b), ">", 2);
         fmt_int(b + str_len(b), g->bpm1);
-        tk_tr(238, y0 + 2, &TK_B24, 1, b, tk_ink);
-        tk_tc(120, y0 + 32, &TK_B16, 1, "PLAY STARTS THE SET", tk_mid());
+        tk_tr(238, y0, &TK_B24, 1, b, tk_ink);
+        tk_tc(120, y0 + 25, &TK_B16, 1, "PLAY STARTS THE SET", tk_mid());
         return;
     }
     ui_clock(b, now);
-    tk_t(4, y0 + 2, &TK_B24, 1, b, tk_ink);
-    tk_tab(238 - tk_tw(&TK_B16, 1, gig_state_name()) - 10, y0 + 1, &TK_B16, gig_state_name(), 1);
-    {
-        uint32_t P = gig_phrase(g), cur = gig_bar_now();
-        str_cpy(b, "BAR ", 5);
-        fmt_int(b + 4, (int32_t)(cur % P + 1u));
-        str_cpy(b + str_len(b), "/", 2);
-        fmt_int(b + str_len(b), (int32_t)P);
-        tk_t(4, y0 + 27, &TK_B16, 1, b, tk_ink);
-    }
+    tk_t(4, y0, &TK_B24, 1, b, tk_ink);
+    tk_tab(238 - tk_tw(&TK_B16, 1, gig_state_name()) - 10, y0 - 1, &TK_B16, gig_state_name(), 1);
     gig_next_text(b);
-    tk_tr(238, y0 + 27, &TK_B16, 1, b, tk_ink);
-    tk_rframe(0, y0 + 45, 240, 9, tk_mix(4));       /* the set so far, the peak marked */
-    x = now >= len ? 236u : (uint32_t)((uint64_t)now * 236u / len);
-    cv_rect(2, y0 + 47, (int32_t)x, 5, tk_ink);
-    cv_rect(2 + (int32_t)((uint64_t)pk * 236u / len), y0 + 43, 2, 13, tk_ink);
+    tk_t(4, y0 + 25, &TK_B16, 1, b, tk_ink);
+    tk_rframe(118, y0 + 26, 122, 9, tk_mix(4));     /* the set so far, the peak marked */
+    x = now >= len ? 118u : (uint32_t)((uint64_t)now * 118u / len);
+    cv_rect(120, y0 + 28, (int32_t)x, 5, tk_ink);
+    cv_rect(120 + (int32_t)((uint64_t)pk * 118u / len), y0 + 24, 2, 13, tk_ink);
 }
-/* the four knob boxes, left to right as K1 K2 K3 K4 under the screen: the value, a bar, the name */
+/* the four knobs in one row, left to right as K1 K2 K3 K4 under the screen: the value and a bar (turning one opens the
+ * pop-up with its name) */
 static void ui_main_knobs(int32_t y0)
 {
-    static const char *const KN[4] = {"DRUM", "PROB", "SYNTHS", "PROB"};
     uint8_t kv[4];
     uint32_t i;
     char b[8];
     kv[0] = sq.k.denergy, kv[1] = sq.k.dprob, kv[2] = sq.k.l[0].energy, kv[3] = sq.k.l[0].prob;
+    cv_rect(0, y0, 240, 1, tk_mix(2));
     for (i = 0; i < 4u; i++) {
-        int32_t x0 = (int32_t)i * 60, cx = x0 + 30;
-        if (i)
-            cv_rect(x0, y0 + 2, 1, 38, tk_mix(2));
+        int32_t x0 = (int32_t)i * 60;
         fmt_int(b, kv[i]);
-        tk_tc(cx, y0 + 2, &TK_B24, 1, b, tk_ink);
-        cv_rect(x0 + 8, y0 + 23, 44, 3, tk_mix(2));
-        cv_rect(x0 + 8, y0 + 23, 44 * kv[i] / 100, 3, tk_ink);
-        tk_tc(cx, y0 + 30, &TK_B16, 1, KN[i], tk_mid());
+        tk_tr(x0 + 27, y0 + 5, &TK_B16, 1, b, tk_ink);
+        cv_rect(x0 + 31, y0 + 8, 24, 5, tk_mix(2));
+        cv_rect(x0 + 31, y0 + 8, 24 * kv[i] / 100, 5, tk_ink);
     }
 }
+#include "tk_line_page.inc"
+#define MAIN_DY 46                                  /* the rows THE LINE takes */
 static void ui_main(int32_t oy)
 {
     ui_main_header(oy);
-    ui_main_grid(oy);
+    ui_line(oy);
+    ui_main_grid(oy + MAIN_DY);
     if (ui.gig.on)
-        ui_main_gig(134 + oy);
+        ui_main_gig(180 + oy);
     else {
-        ui_main_lane(0, 134 + oy, 26);
-        ui_main_lane(1, 163 + oy, 26);
+        ui_main_lane(0, 179 + oy, 17);
+        ui_main_lane(1, 199 + oy, 17);
     }
-    cv_rect(0, 193 + oy, 240, 1, tk_mix(2));
-    ui_main_knobs(196 + oy);
+    ui_main_knobs(220 + oy);
 }
 /* a page is drawn into the two 120-px strips in turn, the pop-up over it */
 static void ui_render(void (*page)(int32_t))
