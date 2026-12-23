@@ -124,7 +124,8 @@ def t_metal():
     out = []
     for r, steps in ((1.0, 6), (1.5, 6), (2.3, 5), (3.2, 5), (4.6, 4), (6.4, 4)):
         s = np.sin(2 * np.pi * ((x * r) % 1.0)) * (1 - 0.5 * x)
-        out.append(from_wave(np.round(s * steps) / steps))
+        s = np.round(s * steps) / steps + 0.75 * np.sin(2 * np.pi * x)   # (its own note stays the strongest)
+        out.append(from_wave(s))
     return out
 
 

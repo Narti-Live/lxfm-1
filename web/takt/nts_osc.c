@@ -22,3 +22,6 @@ EXPORT void osc_on(int n) { note = n; cw_note_on(&c, n, 0); }
 EXPORT void osc_off(int n) { if (n == note) cw_note_off(&c); }
 EXPORT void osc_alt(int v) { cw_alt(&c, (uint32_t)((v << 3) | (v >> 4))); }
 EXPORT void osc_knob(int k, float v) { if (k) c.envk = v; else c.wave = v; }
+EXPORT void osc_sound(int i) { c.sound_p = i; }      /* 0 AUTO: TAKT's */
+EXPORT void osc_chord(int i) { c.chord_p = i; }
+EXPORT int osc_now(int what) { return what ? cw_chord_now(&c) : (c.sound_p ? c.sound_p - 1 : c.sound); }

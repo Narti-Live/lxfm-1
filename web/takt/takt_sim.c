@@ -37,8 +37,6 @@ static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
         for (k = 0; k < w && x + k < 240u; k++)
             fb[(y + r) * 240u + x + k] = c;
 }
-#define TK_A_OCT 2                  /* the page's synths: one octave below the hardware defaults */
-#define TK_B_OCT 1
 #include "libc.c"
 #include "gfx.c"
 
@@ -251,6 +249,7 @@ EXPORT uint32_t sim_knob(uint32_t i)
 }
 EXPORT void sim_edge(uint32_t ticks) { tt_edge(ticks); }
 EXPORT void sim_nts(uint32_t ch) { ui_nts_set(ch <= 16u ? ch : 0u, ui_nts_oct()); }   /* the page: NTS-1 CHORDS on / off */
+EXPORT void sim_octs(void) { sq.k.l[0].oct = TK_A_OCT; sq.k.l[1].oct = TK_B_OCT; }   /* the page: as a new FM-1 */
 EXPORT void sim_alone(uint32_t on) { sq.nts_alone = on != 0u; }   /* the page: only the DRM1 and the NTS-1 */
 EXPORT void sim_now(uint32_t s)                    /* the sample being heard now */
 {

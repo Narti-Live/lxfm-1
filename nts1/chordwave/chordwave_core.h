@@ -79,15 +79,19 @@ typedef struct {
 } cw_sound_t;
 static const cw_sound_t cw_sounds[CW_NT] = {
   /*           mix2  cents  pw    pwr   pos2  scan   cut   env   res   bp    sub   noise  chor  rate  drive */
-  /* DUB    */ { .75f, 11.f, 0.f,  0.f,  .06f, .10f,  0.0f, 1.00f, .34f, .30f, .20f, .030f, .35f, .31f, 1.25f, 1.38f, 1.30f},
-  /* POLY   */ {-.85f,  5.f, .33f, .37f, .00f, .05f,  0.3f, .85f, .16f, .00f, .32f, .012f, .85f, .51f, 1.05f, 0.95f, 0.93f},
-  /* BRASS  */ { .80f, 14.f, 0.f,  0.f, -.10f, .22f,  0.2f, 1.10f, .22f, .00f, .15f, .006f, .30f, .27f, 1.20f, 1.07f, 1.25f},
-  /* STRING */ { .90f, 10.f, 0.f,  0.f,  .10f, .00f,  0.9f, .55f, .08f, .00f, .06f, .014f, 1.0f, .62f, 1.00f, 1.27f, 1.54f},
-  /* WAVE   */ { .70f,  7.f, 0.f,  0.f,  .22f, .42f,  1.0f, .75f, .12f, .00f, .16f, .004f, .30f, .23f, 1.10f, 1.70f, 2.15f},
-  /* VOX    */ { .75f,  8.f, 0.f,  0.f, -.16f, .16f,  0.8f, .60f, .12f, .00f, .12f, .026f, .70f, .41f, 1.00f, 1.35f, 1.84f},
-  /* GLASS  */ { .60f,  6.f, 0.f,  0.f,  .08f, .24f,  1.1f, .70f, .06f, .00f, .24f, .004f, .55f, .47f, 1.05f, 1.16f, 1.25f},
-  /* METAL  */ { .70f, 19.f, 0.f,  0.f,  .30f, .30f,  0.2f, 1.15f, .46f, .20f, .22f, .022f, .20f, .19f, 1.45f, 1.39f, 1.15f},
+  /* DUB    */ { .75f, 11.f, 0.f,  0.f,  .06f, .10f,  0.0f, 1.00f, .34f, .30f, .20f, .030f, .35f, .31f, 1.25f, 1.48f, 1.39f},
+  /* POLY   */ {-.85f,  5.f, .33f, .37f, .00f, .05f,  0.3f, .85f, .16f, .00f, .32f, .012f, .85f, .51f, 1.05f, 1.10f, 1.06f},
+  /* BRASS  */ { .80f, 14.f, 0.f,  0.f, -.10f, .22f,  0.2f, 1.10f, .22f, .00f, .15f, .006f, .30f, .27f, 1.20f, 1.11f, 1.32f},
+  /* STRING */ { .90f, 10.f, 0.f,  0.f,  .10f, .00f,  0.9f, .55f, .08f, .00f, .06f, .014f, 1.0f, .62f, 1.00f, 1.27f, 1.55f},
+  /* WAVE   */ { .70f,  7.f, 0.f,  0.f,  .22f, .42f,  1.0f, .75f, .12f, .00f, .16f, .004f, .30f, .23f, 1.10f, 1.90f, 2.65f},
+  /* VOX    */ { .75f,  8.f, 0.f,  0.f, -.16f, .16f,  0.8f, .60f, .12f, .00f, .12f, .026f, .70f, .41f, 1.00f, 1.38f, 1.93f},
+  /* GLASS  */ { .60f,  6.f, 0.f,  0.f,  .08f, .24f,  1.1f, .70f, .06f, .00f, .24f, .004f, .55f, .47f, 1.05f, 1.28f, 1.39f},
+  /* METAL  */ { .70f, 19.f, 0.f,  0.f,  .30f, .30f,  0.2f, 1.15f, .46f, .20f, .22f, .022f, .20f, .19f, 1.45f, 1.22f, 1.21f},
 };
+
+/* the sub under a chord or a single note, against a bass's: measured, so that the note played is what you hear and the
+ * sub, an octave down, stays 9 dB under it (2.0 had it on top, which sounded an octave too low) */
+static const float cw_subc[CW_NT] = {.26f, .20f, .38f, .68f, .17f, .25f, .20f, .29f};
 
 /* one set of voices: a whole chord */
 typedef struct {
@@ -436,7 +440,7 @@ static void cw_set_render(cw_t *c, cw_set_t *s, float *out) {
     const float e = 1.f / (1.f + g * (g + k2)), e2 = g * e, e3 = g * e2;
     const float bp = S->bp * k1 * (s->bass ? 0.f : 1.6f), lp = 1.f - S->bp * (s->bass ? 0.f : 1.f);
     const float ns = S->noise * (.4f + .6f * s->fe) * (1.f / 2147483648.f);
-    const float su = (nv > 1 ? 1.f : s->bass ? 1.9f : 1.2f) * S->sub * c->sub_t * (1.f + c->sub_p) * .55f;
+    const float su = (s->bass ? 1.9f : cw_subc[s->snd]) * S->sub * c->sub_t * (1.f + c->sub_p) * .55f;
     const float dsu = (su - s->sub) * inv;
     /* a pluck is short and a pad soft: a little more of both */
     const float eb = b < .45f ? 1.f + (.45f - b) * .95f : b < .72f ? 1.f - (b - .45f) * .7f : .81f + (b - .72f) * 1.6f;
