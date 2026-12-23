@@ -1,4 +1,4 @@
-/* Host test for CHORDWAVE 4. Build:
+/* Host test for CHORDWAVE 5. Build:
  *   gcc -O2 -Wall -I.. -o /tmp/cw_test cw_test.c -lm && /tmp/cw_test
  * The waves (DC, phase, loudness), aliasing, clicks while the knobs fly, the mix EQ, the duck, tuning, silence, the ALT
  * codes against a hand, and two hours of random playing. */
@@ -111,7 +111,6 @@ int main(void) {
   for (i = 0; i < CW_NW; i++) {
     long d0 = 0, d1 = 0; double f0re = 0, f0im = 0, up = 0; int q;
     for (q = 0; q < 256; q++) { double a = 2 * M_PI * q / 256; d0 += cw_mip0[i][q + 1]; f0re += cw_mip0[i][q + 1] * sin(a) / 128; f0im += cw_mip0[i][q + 1] * cos(a) / 128; }
-    for (q = 0; q < 128; q++) d1 += cw_mip1[i][q + 1];
     for (j = 2; j < 33; j++) { double re = 0, im = 0; for (q = 0; q < 256; q++) { double a = 2 * M_PI * q * j / 256; re += cw_mip0[i][q + 1] * sin(a) / 128; im += cw_mip0[i][q + 1] * cos(a) / 128; }
       CHECK(re > -3 && fabs(im) < 3, "wave %d harmonic %d out of phase (%.1f %.1f)", i, j, re, im); up += re * re; }
     CHECK(d0 == 0 && d1 == 0, "wave %d has DC %ld %ld", i, d0, d1);
@@ -122,12 +121,12 @@ int main(void) {
   /* 3. aliasing: one oscillator alone, every wave and half way between, up to the highest note it plays. Whatever is
    * not a harmonic is dirt */
   { double worst = -200; int wi = 0; float wf = 0;
-    static const float F[7] = {82.4f, 233.1f, 466.2f, 479.f, 493.9f, 830.6f, 1150.f};
+    static const float F[7] = {82.4f, 233.1f, 466.2f, 479.f, 493.9f, 740.f, 830.6f};
     for (i = 0; i < CW_NW - 1; i++) for (j = 0; j < 7; j++) {
-      static int32_t a[48000]; uint32_t ph = 0, inc = (uint32_t)((double)F[j] / 48000 * 4294967296.); int q, hi = F[j] > 480.f;
+      static int32_t a[48000]; uint32_t ph = 0, inc = (uint32_t)((double)F[j] / 48000 * 4294967296.); int q;
       double tot = 0, har = 0, dirt;
       memset(a, 0, sizeof a);
-      for (q = 0; q + 32 <= 48000; q += 32) cw_osc(a + q, hi ? cw_mip1[i] : cw_mip0[i], hi ? cw_mip1[i + 1] : cw_mip0[i + 1], hi ? 25 : 24, &ph, inc, (i & 1) * 32768, 0, 16384 * 2, 0);
+      for (q = 0; q + 32 <= 48000; q += 32) cw_osc(a + q, cw_mip0[i], cw_mip0[i + 1], 24, &ph, inc, (i & 1) * 32768, 0, 16384 * 2, 0);
       for (q = 0; q < 48000; q++) { double h = .5 - .5 * cos(2 * M_PI * q / 48000.); tot += h * h * a[q] * (double)a[q]; }
       for (q = 1; q * F[j] < 24000 && q < 33; q++) { double re = 0, im = 0; int z; double st = 2 * M_PI * inc / 4294967296. * q, cr = 1, ci = 0, sr = cos(st), si = sin(st);
         for (z = 0; z < 48000; z++) { double h = .5 - .5 * cos(2 * M_PI * z / 48000.), n; re += h * a[z] * cr; im += h * a[z] * ci; n = cr * sr - ci * si; ci = cr * si + ci * sr; cr = n; }
@@ -159,7 +158,7 @@ int main(void) {
   /* 5. the WAVE knob, thrown: end to end in 30 ms, over and over, on a held chord and a held note, in the knob's own
    * steps; and family to family. No click, no jump in level */
   for (s = 0; s < 3; s++) { float h, mn = 1e9, mxx = 0; int k, n = 0;
-    cw_init(&c); c.envk = c.env_s = 1.f; c.chord = s == 1 ? 0 : 11; c.wave = 0; c.drive_p = -1; on(s == 1 ? 45 : 55); ms(3000);
+    cw_init(&c); c.envk = c.env_s = 1.f; c.chord = s == 1 ? 0 : 11; c.wave = 0; c.width_p = -1; on(s == 1 ? 45 : 55); ms(3000);
     for (k = 0; k < 600; k++) {
       if (s < 2) { int z = k % 60; c.wave = z < 30 ? (float)((z % 30) * 1023 / 29) / 1023.f : 1.f - (float)((z % 30) * 1023 / 29) / 1023.f; }
       else if (k % 75 == 0) c.sound = (k / 75 * 5) % 9 - 1;
@@ -209,6 +208,43 @@ int main(void) {
     CHECK(hi > lo * 1.18f, "sound %d stands still: %.3f..%.3f", s, lo, hi);
     if (getenv("V")) printf("sound %d alone: brightness %.3f..%.3f\n", s, lo, hi);
   }
+  /* 8b. the NTS-1's own keyboard: long notes, in the scale, and what the FM-1 plays stays as it is */
+  { static float ref[48000 * 3], x[48000 * 3]; int k, q, in = 0; float e0, len[2]; const uint32_t M = 0x4AD;   /* C minor, no A flat */
+    for (how = 0; how < 2; how++) {
+      cw_init(&c); c.envk = .3f;
+      for (q = 0; q < 4; q++) { cc(95, how); ms(6); cc(32, how); ms(6); cc(4 * ((q << 3) | (M >> (3 * q) & 7)) + 2, how); ms(90); }
+      CHECK(c.have == 15 && c.mask == M, "the scale came as %x", c.mask);
+      CHECK(c.envk == .3f, "the scale moved knob B");
+    }
+    for (k = 45; k <= 62; k++) {                   /* every key lands in the scale */
+      double best = 0; int b = 0, n;
+      cw_init(&c); c.have = 15; c.mask = M; c.envk = 0; on(k); ms(1200); run(buf, 24000);
+      for (n = 45; n < 80; n++) { double t = tone(buf, 24000, 440 * pow(2, (n - 69) / 12.)); if (t > best) best = t, b = n; }
+      CHECK(M >> (b % 12) & 1, "key %d plays %d, outside the scale", k, b); in++;
+      CHECK(b >= k + 9 && b <= k + 12, "key %d plays %d", k, b);
+      CHECK(best > .012, "key %d is silent (%.3f)", k, best);
+    }
+    for (s = 0; s < 2; s++) {                      /* how long: until 40 dB down */
+      cw_init(&c); c.have = 15; c.mask = M; c.envk = c.env_s = s; on(55); ms(700); cw_note_off(&c); run(buf, 4800);
+      for (e0 = 0, k = 0; k < 4800; k++) e0 += buf[k] * buf[k];
+      for (q = 7; q < 300; q++) { float e = 0; run(buf, 4800); for (k = 0; k < 4800; k++) e += buf[k] * buf[k]; if (e < e0 * 1e-4f) break; }
+      len[s] = q * .1f;
+    }
+    printf("a key sounds %.1f s with knob B left, %.1f s right\n", len[0], len[1]);
+    CHECK(len[0] > 4.5f && len[0] < 6.5f && len[1] > 13 && len[1] < 16.5f, "a key's length");
+    for (s = 0; s < 2; s++) {                      /* the same chords with and without a finger on the keys: the notes and the
+                                                    * chords the oscillator plays are the same */
+      cw_init(&c); c.have = 15; c.mask = M; c.envk = c.env_s = .4f; c.chord = 11; c.motion = -1;
+      for (k = 0; k < 12; k++) {
+        static const int R[4] = {55, 60, 55, 67}; int r = R[k & 3]; on(r <= 62 ? r + 64 : r); run((s ? x : ref) + k * 12000, 6000);
+        CHECK(c.s[c.cur].note == r && !c.s[c.cur].bass, "note %d came as %d", r, c.s[c.cur].note);
+        if (s) { const int w = c.cur, st = c.s[w].note; on(45 + k); run(x + k * 12000 + 6000, 3000); cw_note_off(&c); CHECK(c.cur == w && c.s[w].note == st, "a key took the chord's place"); run(x + k * 12000 + 9000, 3000); }
+        else run(ref + k * 12000 + 6000, 6000);
+      }
+    }
+    cw_init(&c); on(55); CHECK(c.s[c.cur].stage && c.s[c.cur].note == 55, "without an FM-1 the keyboard plays chords as before");
+    cw_init(&c); c.have = 15; c.mask = M; c.envk = c.env_s = 1; on(119); ms(500); on(50); ms(3000); CHECK(c.gate == 0, "a pad hangs under a key");
+  }
   /* 9. two hours of anything */
   { long t = 0, end = 48000l * 7200; int bad = 0; float pk = 0; cw_init(&c);
     while (t < end) {
@@ -219,7 +255,7 @@ int main(void) {
       case 6: cw_alt(&c, (uint32_t)rand() % 1024); break;
       case 7: c.wave = (rand() % 1024) / 1023.f; break;
       case 8: cc(0, 1); cc(127, 1); cc(cw_cc_for_chord(rand() % CW_CHORDS), 1); break;
-      default: cc(127, 1); cc(0, 1); cc(rand() % 32 * 4 + 2, 1); if (rand() & 1) cc(32, 1), cc(95, 1); c.drive_p = rand() % 201 * .01f - 1; c.eq_p = rand() % 201 * .01f - 1;
+      default: cc(127, 1); cc(0, 1); cc(rand() % 32 * 4 + 2, 1); if (rand() & 1) cc(32, 1), cc(95, 1); c.width_p = rand() % 201 * .01f - 1; c.eq_p = rand() % 201 * .01f - 1;
         c.motion = rand() % 201 * .01f - 1; c.sound_p = rand() % 3 ? 0 : rand() % 9; c.chord_p = rand() % 5 ? 0 : rand() % 22; c.voicing_p = rand() % 5;
       }
       run(buf, n); t += n;

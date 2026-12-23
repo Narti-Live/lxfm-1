@@ -19,6 +19,7 @@ int printf(const char *, ...);
 int fprintf(void *, const char *, ...);
 void *fopen(const char *, const char *);
 int fclose(void *);
+#define WIRE(n) ((n) >= 45 && (n) <= 62 ? (n) + 64 : (n))   /* as TAKT sends it (sq_wire) */
 static void *rec;                                   /* FILE *: the busiest traffic with the NTS-1, for mout_test FILE= */
 
 static uint32_t fails;
@@ -39,7 +40,7 @@ static void osc_to(uint32_t t)
 {
     while ((int32_t)(t - osc_t) > 0) {
         osc.s[0].stage = osc.s[1].stage = 0;          /* (its ears only: no sound to make) */
-        cw_render(&osc, osc.s[osc.cur].note, 0, 0.f, osc_buf, CW_CHUNK);
+        cw_render(&osc, WIRE(osc.s[osc.cur].note), 0, 0.f, osc_buf, CW_CHUNK);
         osc_t += CW_CHUNK * 256u * 441u / 480u;        /* (ev_t: 44.1 kHz samples, Q8) */
         if (want_n && osc_t - want_t > 44u * 256u * 20u) {
             if (!osc.s[osc.cur].bass) {
@@ -57,6 +58,10 @@ static void scan(uint32_t ch)
     uint32_t i, j;
     for (i = 0; i < ev_n; i++) {
         uint32_t st = (ev_p[i] >> 8) & 0xFFu, d1 = (ev_p[i] >> 16) & 0xFFu, d2 = ev_p[i] >> 24, c = st & 15u;
+        if (c == 2u && (st & 0xE0u) == 0x80u) {     /* TAKT's notes are never the NTS-1's own keys (45-62) */
+            CHECK(d1 < 45u || d1 > 62u, "note %u could be the NTS-1's own key", d1);
+            if (d1 >= 109u) d1 -= 64u;
+        }
         uint32_t ty = st & 0xF0u;
         if (ty == 0xF0u)
             continue;
@@ -104,7 +109,7 @@ static void scan(uint32_t ch)
             osc_to(ev_t[i]);
             if (want_n)                             /* (a note right after: judged now) */
                 alt_wrong += !osc.s[osc.cur].bass && osc.s[osc.cur].chord != (int)want_ty;
-            cw_note_on(&osc, (int)d1, 0);
+            cw_note_on(&osc, WIRE((int)d1), 0);
             want_n = d1, want_ty = d1 < CW_BASS_BELOW ? 0u : sq.slearn == 3u ? CW_MIN7 : sq.nts_last, want_t = ev_t[i];
             n_bass += d1 < CW_BASS_BELOW, n_single += d1 >= CW_BASS_BELOW && sq.nts_last == CW_ROOT;
             /* the octave: SYN A's root at the same moment, moved by oct_want */

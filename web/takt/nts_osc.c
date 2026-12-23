@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only
- * The web page's NTS-1: the real CHORDWAVE 4, compiled for the browser. */
+ * The web page's NTS-1: the real CHORDWAVE 5, compiled for the browser. */
 #include <stdint.h>
 static float rate = 48000.f;
 static float w0(int n, int f)
@@ -27,3 +27,4 @@ EXPORT void osc_chord(int i) { c.chord_p = i; }
 EXPORT int osc_now(int what) { return what ? cw_chord_now(&c) : (int)((c.x_s + .5f) * (1.f / 3.f)); }   /* the family it is in */
 EXPORT void osc_eq(float v) { c.eq_p = v; }
 EXPORT float osc_duck(void) { return c.dk; }
+EXPORT void osc_keys(int mask) { c.mask = (uint32_t)mask; c.have = 15u; }   /* the FM-1's scale, for the keys before PLAY */

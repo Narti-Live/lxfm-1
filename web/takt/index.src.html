@@ -105,7 +105,7 @@ select{background:#1b1c1e;color:var(--print);border:1px solid #3a3b3f;border-rad
 <div id="scroller" aria-label="scroll the page"><div class="th"></div></div>
 <main>
 <header>
-  <h1>TAKT <span style="font-size:15px;letter-spacing:.2em;color:var(--print2)">1.5.1</span></h1>
+  <h1>TAKT <span style="font-size:15px;letter-spacing:.2em;color:var(--print2)">1.6</span></h1>
   <div class="sub">The FM-1 firmware's own sequencer and tuner, running in your browser: a Vermona DRM1-style kit, an analog-style SYN A and a 303-style SYN B.</div>
 </header>
 
@@ -127,7 +127,7 @@ select{background:#1b1c1e;color:var(--print);border:1px solid #3a3b3f;border-rad
 </div>
 
 <section class="panel" id="nts">
-  <h2>KORG NTS-1 · THE REAL CHORDWAVE 4</h2>
+  <h2>KORG NTS-1 · THE REAL CHORDWAVE 5</h2>
   <div class="chips" id="nWho"></div>
   <div class="big2">
     <label><span>KNOB A · WAVE</span><input type="range" id="nA" min="0" max="1" step=".005"><i class="fam" id="nFam"></i></label>
@@ -137,7 +137,8 @@ select{background:#1b1c1e;color:var(--print);border:1px solid #3a3b3f;border-rad
   <div class="cap">CHORD</div><div class="chips" id="nCh"></div>
   <div class="cap">THE KICK DUCKS IT (SIDECHAIN OVER MIDI)</div><div class="chips" id="nSc"></div>
   <div class="cap">MIX EQ (160 HZ LOW CUT, DIPS AT 320 HZ AND 3.7 KHZ, DARK ABOVE 9 KHZ)</div><div class="chips" id="nEq"></div>
-  <div class="cap">PLAY IT (TAKT CAN KEEP RUNNING, OR STOP IT)</div>
+  <div class="cap">THE KEYS PLAY</div><div class="chips" id="nKey"></div>
+  <div class="cap" id="nKeyT"></div>
   <div class="nk" id="nKeys"></div>
   <div class="big2">
     <label><span>LEVEL</span><input type="range" id="nL" min="0" max="1.5" step=".01"></label>
@@ -180,9 +181,9 @@ select{background:#1b1c1e;color:var(--print);border:1px solid #3a3b3f;border-rad
     <div><b>5d</b> GIG BREAKDOWN STYLE (GLO → GIG): <b>STRIPS</b> (default) takes one part out for BREAKDOWN BARS (2, 4 or 8): the hats, next time the bass, then the kick (4 bars at most), at the same energy, back on the one. No riser, no build-up. <b>CLASSIC</b>: the kick out for 8, 16 or 32 bars, a build-up, a drop.</div>
     <div><b>5b</b> ACID MOVES (in a GIG): the T-8 takes no controller messages, so TAKT shapes its accents and slides through the night, and the screen tells you when to ride its CUTOFF. Set the T-8's bass accent (b ACC in its menu) high.</div>
     <div><b>4a</b> T-8 SIDECHAIN (GLO → SYNTHS, OFF until set): the T-8's bass ducks on the DRM1's kick. On the T-8: MENU → rhyCh → 11 (its rhythm channel), turn its BD LEVEL to 0, set SC (side chain depth) and SC trigger source = bd, and SC ducking on the bass. On the FM-1: T-8 SIDECHAIN → CH 11. Every DRM1 kick that plays (not a muted, killed or breakdown one) is sent to the T-8's silent BD at the same moment.</div>
-    <div><b>5c</b> NTS-1 CHORDS (GLO → SYNTHS): load the <b>CHORDWAVE 4</b> oscillator onto the Korg NTS-1 (mk1), pick it as its OSC, set the NTS-1's EG type to <b>OPEN</b> (CHORDWAVE has its own envelope) and stay on the OSC page. <b>Knob A: WAVE</b> morphs through 24 waves from sad to hard: TAPE, DUB, STRING, VOX, HOLLOW, POLY, REESE, RUST. Detune, tape drift, filter and drive morph along, and SYN A's energy (K3) drives it harder. <b>Knob B: ENVELOPE</b>, left a short pluck, middle the dub stab, right a slow pad. TAKT tells it the chord in a code your hand can't turn, so both knobs stay yours.</div>
+    <div><b>5c</b> NTS-1 CHORDS (GLO → SYNTHS): load the <b>CHORDWAVE 5</b> oscillator onto the Korg NTS-1 (mk1), pick it as its OSC, set the NTS-1's EG type to <b>OPEN</b> (CHORDWAVE has its own envelope) and stay on the OSC page. <b>Knob A: WAVE</b> morphs through 24 waves from small to wide: GLASS (a singing glass, then soft digital), TAPE, ORGAN, DUB, POLY, STRING (at its end a bow), SAWS, HORN (at its end a foghorn). Nothing in it distorts or hisses. SYN A's energy (K3) makes it wider and a little more open. <b>Knob B: ENVELOPE</b>, left a short pluck, middle the dub stab, right a slow pad. TAKT tells it the chord in a code your hand can't turn, so both knobs stay yours.</div>
     <div><b>5c</b> NTS-1 SIDECHAIN (GLO → SYNTHS, LIGHT by default): each kick the DRM1 plays ducks the NTS-1 for a moment: LIGHT 3.5 dB, MID 6, DEEP 10. A muted or killed kick doesn't. No extra cable: it goes over MIDI.</div>
-    <div><b>5c</b> The mix is in the oscillator: chords leave everything under 160 Hz to the DRM1 and the T-8, step back 3 dB round 320 Hz and 2 dB at 3.7 kHz, and stay dark above 9 kHz. Menu parameter 5 (Mix EQ): -100 off, 0 as designed, 100 stronger. Parameter 4 (Drive) adds or takes away dirt. A note under E2 is a bass and keeps its lows. NTS-1 SOUND: <b>MORPH</b>, or keep the knob inside one family. NTS-1 PART: <b>ALONE</b> is for playing with only the DRM1 and the NTS-1.</div>
+    <div><b>5c</b> The mix is in the oscillator: chords leave everything under 160 Hz to the DRM1 and the T-8, step back 3 dB round 320 Hz and 2 dB at 3.7 kHz, and stay dark above 9 kHz. Menu parameter 5 (Mix EQ): -100 off, 0 as designed, 100 stronger. Parameter 4 (Width) makes it wider or narrower. The NTS-1's own keyboard plays single long notes, 5 to 15 s, always in the FM-1's scale, over the chords and without changing them. A note under E2 is a bass and keeps its lows. NTS-1 SOUND: <b>MORPH</b>, or keep the knob inside one family. NTS-1 PART: <b>ALONE</b> is for playing with only the DRM1 and the NTS-1.</div>
     <div><b>6</b> No notes, or wrong ones: GLO → CABLE TEST ON. Try JACK POLARITY B first, then JACK EDGE and JACK LEVEL, until every beat lands.</div>
   </div>
 </section>
@@ -316,7 +317,7 @@ function midiEvent(t,p,dch,ach,bch){
   else if(ch===ach){ if(on) synAOn(d1,d2,t); else if(off) synAOff(d1,t); }
   else if(ch===nch){ if(on) ntsOn(d1,d2,t); else if(off) ntsOff(d1,t); else if(ty===0xB0) ntsCC(d1,d2,t); }
 }
-/* ---------------- sound: the NTS-1. The real CHORDWAVE 4 code (its own wasm), then the NTS-1's filter (CC 43) and a
+/* ---------------- sound: the NTS-1. The real CHORDWAVE 5 code (its own wasm), then the NTS-1's filter (CC 43) and a
    dotted-8th dub delay (CC 31, 33) */
 let handUntil=0, ntsRev, ntsDly, nch=-1, ntsBus, ntsIn, ntsFlt, OSC=null, ntsQ=[], ntsAt=0;
 async function bootNts(){
@@ -367,9 +368,9 @@ function ntsPump(until){
 }
 
 /* the NTS-1 panel: both knobs, the sound, the chord, a keyboard, and who plays with it */
-const nSel={s:0,c:0,w:0,q:0};
-const NSND=["ALL EIGHT","TAPE","DUB","STRING","VOX","HOLLOW","POLY","REESE","RUST"];
-const NCH=[["TAKT",0],["1 NOTE",1],["DUB",12],["MIN7",7],["MIN9",11],["MIN11",20],["ADD9",16],["MIN ADD11",19],["DIM",9],["SUS7",18],["QUART",17],["MIN6",21],["FIFTH",2],["FLAT 9",15]];
+const nSel={s:0,c:0,w:0,q:0,k:0};
+const NSND=["ALL EIGHT","GLASS","TAPE","ORGAN","DUB","POLY","STRING","SAWS","HORN"];
+const NCH=[["TAKT",0],["1 NOTE",1],["DUB",12],["MIN7",7],["MIN9",11],["MIN11",20],["ADD9",16],["FLAT 6",19],["DIM",9],["SUS7",18],["QUART",17],["MIN6",21],["FIFTH",2],["FLAT 9",15]];
 function buildNts(){
   const chips=(box,L,f)=>{for(const [t,v] of L){const b=document.createElement("button");b.type="button";b.textContent=t;b.dataset.v=v;b.addEventListener("click",()=>{f(v);ntsShow()});$(box).appendChild(b)}};
   chips("nSnd",NSND.map((t,i)=>[t,i]),v=>{nSel.s=v;OSC.osc_sound(v)});
@@ -378,11 +379,12 @@ function buildNts(){
   chips("nEq",[["OFF (COMPARE)",-1],["ON",0],["STRONGER",1]],v=>{nSel.q=v;OSC.osc_eq(v)});
   chips("nCh",NCH,v=>{nSel.c=v;OSC.osc_chord(v)});
   chips("nWho",[["FULL RIG",0],["ONLY DRM1 + NTS-1",1],["ONLY NTS-1",2]],v=>{nSel.w=v;X.sim_alone(v===1?1:0);ntsWho()});
+  chips("nKey",[["LONG NOTES (NTS-1 KEYS)",0],["CHORDS (TO TEST)",1]],v=>{nSel.k=v});
   const sl=(id,k,f)=>{const r=$(id);r.value=S[k];r.addEventListener("input",()=>{S[k]=+r.value;f(S[k])})};
   sl("nA","wavek",v=>OSC.osc_knob(0,v)); sl("nB","envk",v=>OSC.osc_knob(1,v));
   sl("nL","nts",v=>{if(ctx)ntsBus.gain.value=v}); sl("nD","ndly",v=>{if(ctx)ntsDly.gain.value=v*2}); sl("nR","nrev",v=>{if(ctx)ntsRev.gain.value=v*.9});
-  /* a bass octave from C2's F to E, then chords from C3 */
-  const kb=$("nKeys"), notes=[29,31,33,34,36,38]; for(let n=48;n<=65;n++) notes.push(n);
+  /* a bass octave from C2's F to E, then the NTS-1's own 18 keys, A2 to D4 */
+  const kb=$("nKeys"), notes=[29,31,33,34,36,38]; for(let n=45;n<=62;n++) notes.push(n);
   const whites=notes.filter(n=>n<40||![1,3,6,8,10].includes(n%12)), W=100/whites.length; let wi=0;
   for(const n of notes){
     const wh=whites.includes(n),el=document.createElement("div");
@@ -394,14 +396,17 @@ function buildNts(){
   }
 }
 let handN=0;
-async function handOn(n){handN=n;if(!started){await startAudio();if(!started)return}handUntil=ctx.currentTime+8;ntsOn(n,100,ctx.currentTime);if(handN!==n)ntsOff(n,ctx.currentTime)}
-function handOff(n){if(handN===n)handN=0;if(started)ntsOff(n,ctx.currentTime)}
+/* LONG NOTES: as on the NTS-1 itself, one long note in the FM-1's scale. CHORDS: the key as TAKT would send it */
+const handW=n=>nSel.k&&n>=45&&n<=62?n+64:n;
+async function handOn(n){n=handW(n);handN=n;if(!started){await startAudio();if(!started)return}handUntil=ctx.currentTime+8;if(!nSel.k)OSC.osc_keys(X.sim_mask());ntsOn(n,100,ctx.currentTime);if(handN!==n)ntsOff(n,ctx.currentTime)}
+function handOff(n){n=handW(n);if(handN===n)handN=0;if(started)ntsOff(n,ctx.currentTime)}
 function ntsWho(){if(!ctx)return;const o=nSel.w===2?0:1;drumBus.gain.value=S.drums*o;bassBus.gain.value=S.bass*o;synABus.gain.value=S.syna*o}
 let nShown="";
 function ntsShow(){
   if(nSel.w!==2){const a=X.sim_knob(22)?1:0;if(a!==nSel.w){nSel.w=a}}
-  const now=nSel.s?nSel.s-1:started?OSC.osc_now(0):Math.floor((S.wavek*23+.5)/3), sc=X.sim_knob(23), k=[nSel.s,nSel.c,nSel.w,nSel.q,sc,now].join(); if(k===nShown) return; nShown=k;
-  for(const [box,v] of [["nSnd",nSel.s],["nCh",nSel.c],["nWho",nSel.w],["nSc",sc],["nEq",nSel.q]]) for(const b of $(box).children) b.classList.toggle("sel",+b.dataset.v===v);
+  const now=nSel.s?nSel.s-1:started?OSC.osc_now(0):Math.floor((S.wavek*23+.5)/3), sc=X.sim_knob(23), k=[nSel.s,nSel.c,nSel.w,nSel.q,nSel.k,sc,now].join(); if(k===nShown) return; nShown=k;
+  for(const [box,v] of [["nSnd",nSel.s],["nCh",nSel.c],["nWho",nSel.w],["nSc",sc],["nEq",nSel.q],["nKey",nSel.k]]) for(const b of $(box).children) b.classList.toggle("sel",+b.dataset.v===v);
+  $("nKeyT").textContent=nSel.k?"EACH KEY PLAYS A CHORD":"ONE LONG NOTE, 5 S (KNOB B LEFT) TO 15 S (RIGHT), ALWAYS IN THE FM-1'S SCALE. TAKT'S CHORDS PLAY ON";
   [...$("nFam").children].forEach((b,i)=>b.classList.toggle("now",i===now)); $("nFam").style.opacity=nSel.s?.35:1;
 }
 

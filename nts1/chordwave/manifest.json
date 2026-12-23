@@ -6,14 +6,14 @@
         "api" : "1.1-0",
         "dev_id" : 0,
         "prg_id" : 0,
-        "version" : "4.0-0",
+        "version" : "5.0-0",
         "name" : "CHORDWAV",
         "num_param" : 6,
         "params" : [
             ["Sound",       0,   8,  ""],
             ["Chord",       0,  21,  ""],
             ["Voicing",     0,   4,  ""],
-            ["Drive",   -100, 100, "%"],
+            ["Width",   -100, 100, "%"],
             ["Mix EQ",   -100, 100, "%"],
             ["Motion",   -100, 100, "%"]
           ]

@@ -74,6 +74,7 @@ int main(void)
                 if (!(b & 3u)) sim_ui(sim_ms += 23);
                 for (i = 0; i < ev_n; i++) {
                     uint32_t s = (ev_p[i] >> 8) & 255u, d1 = (ev_p[i] >> 16) & 255u, d2 = ev_p[i] >> 24, l = s & 15u;
+                    if (l == 2u && (s & 0xE0u) == 0x80u && d1 >= 109u) d1 -= 64u;   /* (sq_wire) */
                     if (l < 2u && (s & 0xE0u) == 0x80u) on[l][d1] = (s & 0x10u) && d2;
                     if (l == 2u && (s & 0xE0u) == 0x80u) {
                         if ((s & 0x10u) && d2) nts_n = d1, ctype = cnext, nts_at = ev_t[i]; else if (nts_n == (int)d1) nts_n = 0;

@@ -50,7 +50,7 @@ typedef struct {
     uint32_t nts_c_free;                            /* CC 55 carries one code at a time: when the last one is through */
     volatile uint8_t nts_alone;                     /* NTS-1 PART: 1 = the drums and the NTS-1 play alone: it plays
                                                      * both synths' lines, chords, single notes and bass */
-    uint8_t nts_c[4];                               /* the sound, voicing, duck and drive last sent (255 none since PLAY) */
+    uint8_t nts_c[8];                               /* the sound, voicing, duck, energy and scale last sent (255 none since PLAY) */
     uint8_t nts_b6;                                 /* SYN A's line has the flat 6th: a chord under it leaves room for it */
     uint8_t nts_thin;                               /* no chord of SYN A's line sounds now: the NTS-1 (with the Nyx) lays one
                                                      * under it every two bars */
@@ -220,12 +220,18 @@ static void sq_push(uint32_t t, uint32_t kind, uint32_t st, uint32_t d1, uint32_
     sq.ev[i].d2 = (uint8_t)d2;
 }
 
+/* The NTS-1's own keyboard plays the notes 45-62 and nothing else, so TAKT's never use them: they go out 64 higher and
+ * CHORDWAVE 5 takes that off again. That is how it knows a finger from the FM-1 */
+static uint32_t sq_wire(uint32_t ch, uint32_t n)
+{
+    return n >= 45u && n <= 62u && sq.nts_ch && ch == sq.nts_ch - 1u ? n + 64u : n;
+}
 static void sq_send(const sq_ev_t *e)
 {
     if (e->kind == EV_RT)
         mo_realtime(e->t, e->st);
     else
-        mo_msg(e->t, e->st, e->d1, e->d2, 3);
+        mo_msg(e->t, e->st, (e->st & 0xF0u) == 0x90u ? sq_wire(e->st & 15u, e->d1) : e->d1, e->d2, 3);
 }
 
 /* ---------------------------------------------------------------- drums */
@@ -522,14 +528,14 @@ static uint32_t sq_nts_type_of(const tk_pat_t *p, const tk_mstep_t *m)
     }
     return CW_ROOT;
 }
-/* the chord a step gets now. Every 16 bars the track may lean to a relative of its chord (a 9th, an 11th, stacked
- * fourths): the same root and the same mood, another light. Minor families only, and in the keyed genres only notes of
+/* the chord a step gets now. Every 16 bars the track may lean to a relative of its chord (the bare fifth, the fifth under
+ * a flat 6th, in a scale with a flat 2nd a flat 9th): the same root and the same mood, another light. Minor families only, and in the keyed genres only notes of
  * the scale. A step without a chord (the NTS-1 ALONE): the bare tone. ds: the 16th it plays on */
 static uint32_t sq_nts_type(const tk_mstep_t *m, uint32_t ds)
 {
-    static const uint8_t REL[6][4] = {{CW_MIN7, CW_MIN9, CW_MIN11, CW_MIN6}, {CW_DUB, CW_MIN9, CW_MIN11, CW_MIN6},
-                                      {CW_MIN9, CW_ADD9, CW_MIN11, CW_MIN6}, {CW_MINOR, CW_ADD9, CW_MIN9, CW_ADD11},
-                                      {CW_SUS4, CW_SUS7, CW_QUART, CW_OPEN11}, {CW_FIFTH, CW_SUS7, CW_FIFTH, CW_OPEN11}};
+    static const uint8_t REL[6][4] = {{CW_MIN7, CW_FIFTH, CW_FLAT6, CW_MIN11}, {CW_DUB, CW_FIFTH, CW_FLAT6, CW_MIN11},
+                                      {CW_MIN9, CW_FIFTH, CW_MIN11, CW_FLAT6}, {CW_MINOR, CW_FIFTH, CW_FLAT6, CW_ADD9},
+                                      {CW_SUS4, CW_FIFTH, CW_QUART, CW_FLAT6}, {CW_FIFTH, CW_FLAT6, CW_FIFTH, CW_OPEN11}};
     uint32_t ty, i, v, k, r, st = sq.pat.style;
     /* a line of single notes, ALONE: for 32 bars of every 48 its core notes open into chords, dark ones */
     ty = m->chord || !sq.nts_alone || (m->prio == 0u && ((sq.nts_h >> 3) + ds / 256u) % 3u) ?
@@ -545,7 +551,9 @@ static uint32_t sq_nts_type(const tk_mstep_t *m, uint32_t ds)
     if (i >= 6u || !r)
         return ty;
     i = REL[i][r];
-    if (i == CW_MIN6 || (st != ST_DUB && st != ST_DEEP && st != ST_HOUSE && st != ST_GROOVE)) {   /* (those move one shape in parallel) */
+    if (i == CW_FLAT6 && TK_SCALES[sq.k.scale % TK_NSCALE][1] == 1u && m->deg % 7u == 0u)
+        i = CW_FLAT9;
+    if (i == CW_FLAT6 || i == CW_FLAT9 || (st != ST_DUB && st != ST_DEEP && st != ST_HOUSE && st != ST_GROOVE)) {   /* (those move one shape in parallel) */
         const uint8_t *sc = TK_SCALES[sq.k.scale % TK_NSCALE];
         uint32_t mask = 0;
         for (v = 0; v < 7u; v++)
@@ -617,11 +625,12 @@ static void sq_nts_release(uint32_t t)
         }
     sq.nts_held = 0;
 }
-/* CHORDWAVE 4's codes on CC 55, which is also its knob B: a hand cannot go from one end to the other between two
- * readings, so 0, 127, v is a chord and 127, 0, 4 v + 2 a command (0-7 one family, 8-11 the voicing, 12-15 how
- * hard it is driven, 16-22 the whole row of waves, a little darker or brighter, 24-31 how deep a kick ducks), and the knob stays yours. 6 ms apart, so the NTS-1 takes each for a change of its own. It may start with a note: the
+/* CHORDWAVE 5's codes on CC 55, which is also its knob B: a hand cannot go from one end to the other between two
+ * readings, so 0, 127, v is a chord and 127, 0, 4 v + 2 a command (0-7 one family, 8-11 the voicing, 12-15 the
+ * energy, 16-22 the whole row of waves, a little darker or brighter, 24-31 how deep a kick ducks), and the knob stays yours. 6 ms apart, so the NTS-1 takes each for a change of its own. It may start with a note: the
  * oscillator still gives that note the chord */
 #define SQ_CODE_GAP (MO_FS * 6u / 1000u * 256u)
+/* cmd 0 a chord, 1 a command, 2 a quarter of the scale (95, 32, 4 v + 2) for the NTS-1's own keyboard */
 static void sq_nts_code(uint32_t t, int cmd, uint32_t v)
 {
     uint32_t st = 0xB0u | ((sq.nts_ch - 1u) & 15u);
@@ -630,8 +639,8 @@ static void sq_nts_code(uint32_t t, int cmd, uint32_t v)
     if (sq.nts_c_free - t < SQ_CODE_GAP * 32u)      /* (after those still on their way) */
         t = sq.nts_c_free;
     sq.nts_c_free = t + SQ_CODE_GAP * 3u;
-    sq_push(t, EV_MSG, st, 55u, cmd ? 127u : 0u);
-    sq_push(t + SQ_CODE_GAP, EV_MSG, st, 55u, cmd ? 0u : 127u);
+    sq_push(t, EV_MSG, st, 55u, cmd == 2 ? 95u : cmd ? 127u : 0u);
+    sq_push(t + SQ_CODE_GAP, EV_MSG, st, 55u, cmd == 2 ? 32u : cmd ? 0u : 127u);
     sq_push(t + SQ_CODE_GAP * 2u, EV_MSG, st, 55u, cmd ? 4u * v + 2u : TK_CW_CC(v));
     sq.nts_cc_ds = sq.ds;
     if (!cmd)
@@ -655,6 +664,17 @@ static uint32_t sq_nts_sound(void)
     uint32_t h = sq.rec ? (uint32_t)sq.pat.var ^ sq.pat.var >> 4 : sq.nts_h;
     return sq.nts_snd ? (sq.nts_snd - 1u) % TK_NSND : 16u + h % 7u;
 }
+/* the pitch classes for the NTS-1's own keyboard: the scale without its flat 6th (over the root's chord that one note
+ * would make a major chord) */
+static uint32_t sq_nts_mask(void)
+{
+    const uint8_t *sc = TK_SCALES[sq.k.scale % TK_NSCALE];
+    uint32_t k, m = 0;
+    for (k = 0; k < 7u; k++)
+        if (sc[k] != 8u)
+            m |= 1u << ((sc[k] + sq.k.root) % 12u);
+    return m;
+}
 /* after each 16th: the NTS-1 told what comes next, one code a 16th at most: the next chord's type, else the sound, how
  * wide the chords lie (another way every 32 bars) and how deep a kick ducks. All of it
  * again every 8 bars, in case the NTS-1 was switched on later */
@@ -662,11 +682,11 @@ static void sq_nts_feed(uint32_t t)
 {
     static const uint8_t VOI[4][4] = {{0, 1, 0, 2}, {1, 0, 1, 3}, {0, 2, 0, 1}, {0, 3, 1, 0}};
     static const uint8_t DUCK[4] = {3, 0, 5, 7};    /* 3.5, 0, 6, 10 dB */
-    uint32_t k, len, want[4], e = sq.k.l[0].energy;
+    uint32_t k, len, want[8], e = sq.k.l[0].energy;
     if (!sq_nts_on())
         return;
     if (sq.ds % 128u == 0u)
-        sq.nts_c[0] = sq.nts_c[1] = sq.nts_c[2] = sq.nts_c[3] = 255u, sq.nts_cc = 255u;
+        memset(sq.nts_c, 255, sizeof sq.nts_c), sq.nts_cc = 255u;
     if (t - sq.nts_t < MO_FS * 60u / 1000u * 256u)  /* (a note just began: a chord told now would be taken for its own) */
         return;
     if (sq.ds % 16u == 1u && !sq.rec) {
@@ -717,10 +737,15 @@ static void sq_nts_feed(uint32_t t)
     want[0] = sq_nts_sound();
     want[1] = sq.rec ? 0u : VOI[(sq.nts_h >> 9) & 3u][(sq.ds / 512u) & 3u];
     want[2] = 24u + DUCK[sq.nts_sc & 3u];
-    want[3] = e < 30u ? 12u : e < 55u ? 13u : e < 80u ? 14u : 15u;   /* SYN A's energy drives the NTS-1 harder */
-    for (k = 0; k < 4u; k++)
+    want[3] = e < 30u ? 12u : e < 55u ? 13u : e < 80u ? 14u : 15u;   /* SYN A's energy: wider, more open */
+    {
+        uint32_t m = sq_nts_mask();
+        for (k = 0; k < 4u; k++)
+            want[4u + k] = k << 3 | (m >> (3u * k) & 7u);
+    }
+    for (k = 0; k < 8u; k++)
         if (want[k] != sq.nts_c[k]) {
-            sq_nts_code(t, 1, want[k] + (k == 1u ? 8u : 0u));
+            sq_nts_code(t, k < 4u ? 1 : 2, want[k] + (k == 1u ? 8u : 0u));
             sq.nts_c[k] = (uint8_t)want[k];
             return;
         }
@@ -1081,7 +1106,7 @@ static void sq_start(uint32_t now_q8)
     sq.nts_cc = 255;                                /* the NTS-1 is told everything again */
     if (!sq.nts_h)
         sq_nts_track(&sq.pat, &sq.pat);
-    sq.nts_c[0] = sq.nts_c[1] = sq.nts_c[2] = sq.nts_c[3] = 255;
+    memset(sq.nts_c, 255, sizeof sq.nts_c);
     sq.nts_bar2 = ~0u;
     sq.dk_c = sq.dk_n[0][0] = sq.dk_n[1][0] = 0;
     sq.gn.valid = 0;

@@ -1,6 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * TAKT: what the REC tests share: the simulator, the notes that go out, fingers at exact moments, the clock and grid */
 #include "../../web/takt/takt_sim.c"
+/* d1 of a packet; the NTS-1's notes as TAKT means them (sq_wire) */
+static uint32_t unwire(uint32_t p)
+{
+    uint32_t d = (p >> 16) & 255u, st = (p >> 8) & 255u;
+    return (st & 0xE0u) == 0x80u && sq.nts_ch && (st & 15u) == sq.nts_ch - 1u && d >= 109u ? d - 64u : d;
+}
+
 int printf(const char *, ...);
 extern void *stdout;
 int setvbuf(void *, char *, int, unsigned long);
@@ -17,7 +24,7 @@ static void scan(void)
 {
     uint32_t i;
     for (i = 0; i < ev_n; i++) {
-        uint32_t st = (ev_p[i] >> 8) & 0xFFu, d1 = (ev_p[i] >> 16) & 0xFFu, d2 = ev_p[i] >> 24, ch = st & 15u;
+        uint32_t st = (ev_p[i] >> 8) & 0xFFu, d1 = unwire(ev_p[i]), d2 = ev_p[i] >> 24, ch = st & 15u;
         uint32_t t = ev_t[i] - MO_LAT * 256u;
         if ((st & 0xF0u) == 0x90u && d2) {
             if (non < NON)

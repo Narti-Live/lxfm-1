@@ -156,23 +156,23 @@ static const char *const TK_LANE_NAME[TK_NL] = {"SYN A", "SYN B"};
 /* (3, 7, 8 and 18 were MAJOR, MAJ7, DOM7 and MAJ9 until CHORDWAVE 3.1: no chord of either is major now) */
 enum { CW_ROOT, CW_FIFTH, CW_MINOR, CW_M7ADD4, CW_SUS2, CW_SUS4, CW_MIN7, CW_OPEN11, CW_DIM, CW_M7B5, CW_MIN9, CW_DUB,
        CW_FLAT2, CW_TRITONE, CW_FLAT9,              /* (these three: CHORDWAVE 1.1; the rest: 2) */
-       CW_ADD9, CW_QUART, CW_SUS7, CW_ADD11, CW_MIN11, CW_MIN6, CW_NCH };
+       CW_ADD9, CW_QUART, CW_SUS7, CW_FLAT6, CW_MIN11, CW_MIN6, CW_NCH };
 static const int8_t TK_CW_CHORDS[CW_NCH][4] = {
     {0, 99, 99, 99}, {0, 7, 12, 99}, {0, 3, 7, 12}, {0, 3, 5, 10}, {0, 2, 7, 12}, {0, 5, 7, 12},
     {0, 3, 7, 10}, {0, 7, 10, 17}, {0, 3, 6, 12}, {0, 3, 6, 10}, {0, 3, 14, 10}, {0, 7, 10, 15},
     {0, 7, 13, 99}, {0, 6, 12, 99}, {0, 10, 13, 99},
-    {0, 3, 7, 14}, {0, 5, 10, 15}, {0, 5, 10, 12}, {0, 3, 7, 17}, {0, 3, 10, 17}, {0, 7, 9, 15}};
+    {0, 3, 7, 14}, {0, 5, 10, 15}, {0, 5, 10, 12}, {0, 7, 12, 20}, {0, 3, 10, 17}, {0, 7, 9, 15}};
 static const char *const TK_CW_NAME[CW_NCH] = {"ROOT", "FIFTH", "MINOR", "MIN7 ADD4", "SUS2", "SUS4", "MIN7", "OPEN 11",
                                                "DIM", "M7B5", "MIN9", "DUB", "FLAT 2", "TRITONE", "FLAT 9",
-                                               "ADD 9", "QUART", "SUS7", "ADD 11", "MIN11", "MIN6"};
+                                               "ADD 9", "QUART", "SUS7", "FLAT 6", "MIN11", "MIN6"};
 /* the last value of a chord's code: CHORDWAVE 1's own number for it (for the newer chords, a relative's) */
 static const uint8_t TK_CW_CCS[CW_NCH] = {5, 16, 26, 37, 48, 58, 69, 80, 90, 101, 112, 122, 20, 105, 73, 30, 62, 94, 84,
                                           116, 126};
 #define TK_CW_CC(i) ((uint32_t)TK_CW_CCS[(i) % CW_NCH])
-/* CHORDWAVE 4's families, from sad to hard, in the order its WAVE knob meets them. 0 MORPH: the knob goes through them all */
+/* CHORDWAVE 5's families, from small to wide, in the order its WAVE knob meets them. 0 MORPH: the knob goes through them all */
 #define TK_NSND 8u
-static const char *const TK_SND_NAME[TK_NSND + 1u] = {"MORPH", "TAPE", "DUB", "STRING", "VOX", "HOLLOW", "POLY", "REESE",
-                                                      "RUST"};
+static const char *const TK_SND_NAME[TK_NSND + 1u] = {"MORPH", "GLASS", "TAPE", "ORGAN", "DUB", "POLY", "STRING", "SAWS",
+                                                      "HORN"};
 /* SWING AUTO: each genre's own (50 straight): dub's groove is in the delays, house shuffles, breaks lean a little */
 static const uint8_t TK_STYLE_SWING[TK_NSTYLE] = {50, 52, 50, 58, 50, 60, 56, 56, 58, 60};
 /* the tempo each genre lives at (shown when it is chosen; PRESETS sets it) */

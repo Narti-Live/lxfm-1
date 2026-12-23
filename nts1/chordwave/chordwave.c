@@ -1,4 +1,4 @@
-/* CHORDWAVE 4 for the Korg NTS-1 (mk1): logue SDK wrapper around chordwave_core.h */
+/* CHORDWAVE 5 for the Korg NTS-1 (mk1): logue SDK wrapper around chordwave_core.h */
 #include "userosc.h"
 
 #define CW_W0(note, fine) osc_w0f_for_note((uint8_t)(note), (uint8_t)(fine))
@@ -44,7 +44,7 @@ void OSC_PARAM(uint16_t index, uint16_t value)
   case k_user_osc_param_id1: s_cw.sound_p = value > CW_NT ? CW_NT : value; break;            /* 0 AUTO */
   case k_user_osc_param_id2: s_cw.chord_p = value > CW_CHORDS ? CW_CHORDS : value; break;    /* 0 AUTO */
   case k_user_osc_param_id3: s_cw.voicing_p = value > CW_VOICINGS ? CW_VOICINGS : value; break;
-  case k_user_osc_param_id4: s_cw.drive_p = ((int)value - 100) * 0.01f; break;              /* bipolar: 0..200 */
+  case k_user_osc_param_id4: s_cw.width_p = ((int)value - 100) * 0.01f; break;              /* bipolar: 0..200 */
   case k_user_osc_param_id5: s_cw.eq_p = ((int)value - 100) * 0.01f; break;
   case k_user_osc_param_id6: s_cw.motion = ((int)value - 100) * 0.01f; break;
   case k_user_osc_param_shape: s_cw.wave = param_val_to_f32(value); break;
