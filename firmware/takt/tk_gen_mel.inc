@@ -30,11 +30,11 @@ static void tk_note(tk_mstep_t *m, uint32_t deg, int32_t oct, uint32_t gate, uin
                                                      * are the cheese the underground avoids) */
     m->chord = 0;
 }
-/* degrees the dark way: the root most, then the fifth (4), the minor third (2), the seventh (6), the 2nd / 4th
+/* degrees the dark way: the root most, then the minor third (2), the fifth (4), the flat 6th (5), the seventh (6), the 2nd
  * rarely (the scale decides what they are: G minor by default) */
 static uint32_t tk_deg(void)
 {
-    static const uint8_t W[16] = {0, 0, 0, 0, 0, 4, 4, 4, 2, 2, 6, 6, 7, 1, 3, 5};
+    static const uint8_t W[16] = {0, 0, 0, 0, 0, 4, 4, 2, 2, 2, 6, 6, 7, 1, 5, 5};
     return tk_pick(W, 16u);
 }
 static void stab(tk_mstep_t *m, uint32_t deg, uint32_t chord, uint32_t gate, uint32_t prio)
@@ -63,11 +63,11 @@ typedef struct {
     uint8_t chord;                                  /* % of notes played as a chord (the Nyx's second voice) */
 } sting_t;
 static const sting_t STING_LEAD[TK_NSTYLE] = {
-    {{4, 6, 2, 7, 4, 9}, 1, 1, 2, 3, 5, 5, 2, 4, 0},      /* HYPNO: a tiny pool, a short cell */
-    {{1, 4, 6, 2, 7, 4}, 1, 2, 4, 6, 8, 10, 1, 3, 10},     /* PEAK */
-    {{4, 6, 3, 2, 6, 4}, 1, 2, 2, 4, 5, 0, 6, 12, 60},     /* DUB: few, long, chords */
-    {{4, 7, 6, 9, 11, 4}, 1, 2, 2, 4, 20, 0, 4, 10, 0},    /* MINIMAL: pings */
-    {{2, 4, 6, 9, 7, 3}, 2, 3, 5, 7, 18, 10, 1, 2, 15},    /* ELECTRO */
+    {{4, 5, 2, 6, 2, 9}, 1, 1, 2, 3, 5, 5, 2, 4, 0},      /* HYPNO: a tiny pool, a short cell */
+    {{1, 4, 5, 2, 1, 6}, 1, 2, 4, 6, 8, 10, 1, 3, 10},     /* PEAK */
+    {{4, 6, 5, 2, 6, 2}, 1, 2, 2, 4, 5, 0, 6, 12, 60},     /* DUB: few, long, chords */
+    {{4, 5, 6, 9, 2, 4}, 1, 2, 2, 4, 20, 0, 4, 10, 0},    /* MINIMAL: pings */
+    {{2, 4, 6, 9, 5, 1}, 2, 3, 5, 7, 18, 10, 1, 2, 15},    /* ELECTRO */
     {{2, 4, 5, 6, 3, 4}, 1, 3, 3, 6, 10, 5, 1, 4, 45},     /* HOUSE */
     {{4, 6, 3, 2, 7, 4}, 1, 2, 4, 6, 12, 10, 1, 3, 20},    /* BREAKS */
     {{6, 4, 2, 8, 3, 6}, 1, 2, 2, 4, 15, 0, 1, 2, 70},     /* GROOVE: a few short stabs, 7ths and 9ths */
@@ -373,6 +373,61 @@ static void gen_lead(tk_mstep_t *M, uint32_t st)
                          k ? 70u + tk_rr(150u) : 0u);
         break;
     }
+    }
+}
+
+/* THE SIGH: two long notes, the second lower, gliding, round and round every bar or two: the flat 6th to the fifth, the
+ * minor 3rd to the 2nd, the octave to the seventh. All the grief a techno loop needs, and it never becomes a tune. As
+ * the energy rises the note that sounds is struck again and again, and the sigh turns into an alarm */
+static void gen_sigh(tk_mstep_t *M)
+{
+    static const uint8_t F[8][2] = {{5, 4}, {5, 4}, {2, 1}, {2, 1}, {7, 6}, {4, 2}, {2, 0}, {9, 8}};
+    static const uint8_t AT[4][2] = {{0, 16}, {0, 10}, {6, 22}, {3, 16}};   /* (0, 10: a one-bar sigh) */
+    const uint8_t *f = F[tk_rr(8u)], *at = AT[tk_rr(4u)];
+    uint32_t s, i, len = at[1] < 16u ? 16u : 32u, per = tk_pick((const uint8_t[]){3, 4, 4, 6, 5, 3}, 6u), off = 1u + tk_rr(per - 1u);
+    for (s = 0; s < TK_MMAX; s++)
+        M[s].on = 0;
+    for (i = 0; i < 2u; i++) {
+        uint32_t n = (at[(i + 1u) & 1u] + len - at[i]) % len;
+        tk_note(&M[at[i]], f[i], 0, n * 4u > 60u ? 60u : n * 4u, 0, 255u);
+        M[at[i]].acc = 255u;
+        M[at[i]].sld = i ? 255u : 40u;              /* (it falls into the second, and starts afresh) */
+    }
+    for (s = 0; s < len; s++)
+        if (!M[s].on && s % per == off) {
+            i = (s + len - at[0]) % len < (at[1] + len - at[0]) % len ? 0u : 1u;
+            tk_note(&M[s], f[i], 0, 1u + tk_rr(2u), 150u + tk_rr(85u), 235u);
+            M[s].sld = 255u;
+        }
+    for (s = len; s < TK_MMAX; s++)
+        M[s] = M[s - len];
+}
+
+/* THE CHURN (Northern Electronics: Anthony Linell, also as Abdulla Rashim): one narrow minor arpeggio in 16ths on a cycle
+ * of its own, never varied: what moves is the light on it (the Nyx's filter, the WAVE knob). Three or four pitches, the
+ * accent on another cycle, so it turns inside itself. A pulse at the opening, all of it from two thirds of the energy */
+static void gen_churn(tk_mstep_t *M)
+{
+    static const uint8_t P[7][4] = {{0, 2, 4, 7}, {0, 2, 4, 5}, {0, 1, 2, 4}, {0, 4, 6, 2}, {0, 2, 1, 4}, {0, 4, 5, 4}, {0, 2, 0, 6}};
+    static const uint8_t CY[8] = {3, 5, 6, 7, 12, 16, 10, 14};
+    const uint8_t *q = P[tk_rr(7u)];
+    uint8_t at[16];
+    tk_mstep_t cell[16];
+    uint32_t len = CY[tk_rr(8u)], k = tk_pick((const uint8_t[]){3, 4, 4}, 3u), turn = tk_rr(3u), s, rests = len > 6u ? 1u + tk_rr(3u) : 0u,
+             ac = tk_pick((const uint8_t[]){3, 5, 7, 3}, 4u), n = sting_urn(at, len, len, 0);
+    for (s = 0; s < len; s++) {
+        uint32_t i = turn == 0u ? s % k : turn == 1u ? (s % (2u * k - 2u) < k ? s % (2u * k - 2u) : 2u * k - 2u - s % (2u * k - 2u)) : tk_rr(k);
+        cell[s].on = 0;
+        tk_note(&cell[s], s ? q[i] : 0u, 0, 1u + tk_rr(2u), 0, 250u);
+        cell[s].sld = 255u, cell[s].acc = 255u;
+    }
+    for (s = 0; s < n; s++)                         /* the order they come in */
+        cell[at[s]].prio = (uint8_t)(s < rests ? 215u + tk_rr(35u) : 50u + (s - rests) * 120u / (n > rests + 1u ? n - rests : 1u));
+    cell[0].prio = 0;
+    for (s = 0; s < TK_MMAX; s++) {
+        M[s] = cell[s % len];
+        if (s % ac == 0u)
+            M[s].acc = (uint8_t)(110u + tk_rr(60u));
     }
 }
 
@@ -962,18 +1017,24 @@ static void tk_gen_melody(tk_pat_t *p, uint32_t lane, uint32_t seed)
 {
     static tk_mstep_t keep[TK_MMAX], best[TK_MMAX];
     static uint8_t f[TK_MMAX], cur[TK_MMAX];
-    uint32_t c, h, s, bd = 0, n;
+    uint32_t c, h, s, bd = 0, n, sad = 0;
     lane &= 1u;
+    if (lane == 0u && (tk_hypnotic_style(p->style) || p->style == ST_BREAKS || p->style == ST_ELECTRO)) {
+        tk_seed(seed ^ 0x5349u);
+        s = tk_rr(100u);                            /* 1 the sigh, 2 the churn */
+        n = p->style == ST_HYPNO ? 24u : p->style == ST_PEAK ? 16u : p->style == ST_DUB || p->style == ST_MINIMAL ? 6u : 10u;
+        sad = s < n ? 2u : s < n + (tk_hypnotic_style(p->style) ? 26u : 16u) ? 1u : 0u;
+    }
     if (p->style == ST_HOUSE && lane == 0u && !tk_hold_var) {       /* HOUSE: a new chord line brings a new progression too */
         tk_seed(seed ^ 0x484F5553u);
         p->var = (uint8_t)((p->var & 0xF0u) | hs_pick_prog(hs_flav_of(p), p->var & 15u));
     }
     if (tk_cell_style(p->style) && lane == 0u && !tk_hold_var) {   /* techno: a new SYN A line chooses its pitches: the scale, or a
                                                      * cell (both lines play it) */
-        static const uint8_t PCT[TK_NSTYLE] = {55, 45, 25, 60, 0, 0, 0, 35, 0, 0};
+        static const uint8_t PCT[TK_NSTYLE] = {60, 50, 35, 60, 0, 0, 0, 40, 0, 0};
         static const uint8_t W[TK_NSTYLE][TK_NCELL] = {   /* each style's cells: weights */
-            {1, 2, 4, 4, 2, 3, 2, 2}, {2, 1, 3, 4, 3, 1, 4, 1}, {2, 5, 1, 0, 0, 3, 0, 1}, {4, 4, 3, 3, 1, 1, 1, 1},
-            {0}, {0}, {0}, {1, 4, 2, 0, 0, 3, 0, 3}, {0}, {0}};
+            {1, 1, 4, 4, 2, 3, 2, 3, 5, 4}, {1, 1, 4, 4, 3, 2, 4, 3, 4, 2}, {1, 4, 1, 0, 0, 3, 0, 2, 3, 4},
+            {3, 3, 3, 3, 1, 1, 1, 2, 3, 3}, {0}, {0}, {0}, {1, 3, 2, 0, 0, 3, 0, 3, 1, 3}, {0}, {0}};
         uint32_t c = 0, i, tot = 0, r;
         tk_seed(seed ^ 0x43454C4Cu);
         if (tk_chance(PCT[p->style])) {
@@ -984,6 +1045,8 @@ static void tk_gen_melody(tk_pat_t *p, uint32_t lane, uint32_t seed)
                 r -= W[p->style][i];
             c = i + 1u;
         }
+        if (sad)                                    /* (both need pitches to move through) */
+            c = tk_pick((const uint8_t[]){0, 0, 9, 9, 10, 8}, 6u);
         p->var = (uint8_t)((p->var & 15u) | (c << 4));
     }
     if (p->style == ST_TRIP && lane == 0u && !tk_hold_var) {        /* a new Nyx line brings a new progression (the bass follows it) */
@@ -1003,7 +1066,11 @@ static void tk_gen_melody(tk_pat_t *p, uint32_t lane, uint32_t seed)
         for (s = 0; s < TK_MMAX; s++)
             p->m[lane][s] = keep[s];
         mel_once(p, lane, seed + c * 0x632BE5ABu);
-        if (p->style != ST_TRIP && p->style != ST_HOUSE && (c >= 2u || tk_chance(40)))   /* (TRIP, HOUSE keep their
+        if (sad == 1u)
+            gen_sigh(p->m[0]);
+        else if (sad)
+            gen_churn(p->m[0]);
+        else if (p->style != ST_TRIP && p->style != ST_HOUSE && (c >= 2u || tk_chance(40)))   /* (TRIP, HOUSE keep their
                                                                                      * harmony as written) */
             mel_vary(p->m[lane], p->style, lane);
         if (lane && tk_hypnotic_style(p->style))   /* techno bass: within the octave, never root - octave - root */
@@ -1013,9 +1080,10 @@ static void tk_gen_melody(tk_pat_t *p, uint32_t lane, uint32_t seed)
                         p->m[1][s].deg = (uint8_t)(p->m[1][s].deg - 7u);
                     p->m[1][s].jmp = 255u;          /* (no jump up as the energy rises, either) */
                 }
-        if (tk_hypnotic_style(p->style) || p->style == ST_GROOVE)
+        if (!sad && (tk_hypnotic_style(p->style) || p->style == ST_GROOVE))
             mel_space(p->m[lane], lane, p->style);
-        mel_lock(p->m[lane], p->style);
+        if (!sad)
+            mel_lock(p->m[lane], p->style);
         mfp_of(p->m[lane], f);
         m = mfp_dist(f, cur);
         for (h = 0; h < n; h++)

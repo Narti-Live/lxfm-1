@@ -109,7 +109,8 @@ static void scan(uint32_t ch)
             n_bass += d1 < CW_BASS_BELOW, n_single += d1 >= CW_BASS_BELOW && sq.nts_last == CW_ROOT;
             /* the octave: SYN A's root at the same moment, moved by oct_want */
             for (j = 0; j < ev_n; j++)
-                if (ev_t[j] == ev_t[i] && ((ev_p[j] >> 8) & 0xFFu) == 0x90u && (ev_p[j] >> 24)) {
+                if (!sq.nts_thin && ev_t[j] == ev_t[i] && ((ev_p[j] >> 8) & 0xFFu) == 0x90u && (ev_p[j] >> 24)) {   /* (thin: its
+                                                     * long chord lies on the track's root, SYN A moves over it) */
                     int32_t a = (int32_t)((ev_p[j] >> 16) & 0xFFu), want = a + 12 * oct_want;
                     while (want > 103)
                         want -= 12;
@@ -200,14 +201,15 @@ int main(void)
                         sq.k.scale = (uint8_t)s;
                         sq.pat.style = (uint8_t)st;
                         sq.pat.var = 0;                 /* (the scale; the pitch cells are checked below) */
-                        ty = sq_nts_type(&m);
+                        uint32_t n3;
+                        ty = sq_nts_type(&m, 0);
                         tot++;
                         seen[ty]++;
                         root_only += ty == CW_ROOT;
                         /* no major colours anywhere; DUB, DEEP, HOUSE, GROOVE: one shape moved in parallel (the dub
                          * stab), the rest in key */
-                        CHECK(ty != CW_MAJOR && ty != CW_MAJ7 && ty != CW_DOM7, "style %u: a major chord (%s)", st,
-                              TK_CW_NAME[ty % CW_NCH]);
+                        for (n3 = 0; n3 < 4u; n3++)
+                            CHECK(TK_CW_CHORDS[ty % CW_NCH][n3] % 12 != 4, "style %u: a major third (%s)", st, TK_CW_NAME[ty % CW_NCH]);
                         if (st == ST_DUB)
                             CHECK(ty == CW_DUB, "DUB: always the dub shape (%s)", TK_CW_NAME[ty % CW_NCH]);
                         else if (st == ST_DEEP)
@@ -217,7 +219,7 @@ int main(void)
                         else {
                             CHECK(ty < CW_NCH && in_key(s, i, ty), "scale %u deg %u hint %u style %u: %s out of key", s,
                                   i, HINTS[k], st, TK_CW_NAME[ty % CW_NCH]);
-                            if (s == 0u || s == 1u || s == 2u || s == 6u || s == 11u || s == 12u || s == 13u)
+                            if (s == 0u || s == 1u || s == 2u || s == 6u)
                                 CHECK(ty != CW_ROOT, "%s degree %u: a chord, not the root alone", TK_SCALE_NAME[s], i % 7u);
                         }
                     }
@@ -243,11 +245,11 @@ int main(void)
                     m.on = 1, m.deg = (uint8_t)d, m.chord = 2;
                     sq.pat.style = CS[k], sq.pat.var = (uint8_t)(c << 4);
                     sq.k.l[0].energy = 20;
-                    ty = sq_nts_type(&m);
+                    ty = sq_nts_type(&m, 0);
                     CHECK(ty == (c == 2u ? CW_FIFTH : CW_ROOT), "cell %s, low energy: %s on the NTS-1",
                           TK_CELL_NAME[c - 1u], TK_CW_NAME[ty % CW_NCH]);
                     sq.k.l[0].energy = 60;
-                    ty = sq_nts_type(&m);
+                    ty = sq_nts_type(&m, 0);
                     if (c != 2u) {                  /* every voice a tone of the cell */
                         uint32_t vv, q, mask = 0;
                         for (q = 0; q < 7u; q++)

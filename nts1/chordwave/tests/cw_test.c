@@ -1,4 +1,4 @@
-/* Host test for CHORDWAVE 3. Build:
+/* Host test for CHORDWAVE 4. Build:
  *   gcc -O2 -Wall -I.. -o /tmp/cw_test cw_test.c -lm && /tmp/cw_test
  * The waves (DC, phase, loudness), aliasing, clicks while the knobs fly, the mix EQ, the duck, tuning, silence, the ALT
  * codes against a hand, and two hours of random playing. */
@@ -18,6 +18,7 @@ static int fails = 0, checks = 0;
 static cw_t c;
 static float buf[48000 * 8];
 static int note = 60;
+static double f00;                                 /* wave 0's fundamental: they all have the same */
 static void run(float *o, int n) { while (n) { int k = n > 64 ? 64 : n; cw_render(&c, note, 0, 0.f, o, k); o += k; n -= k; } }
 static void on(int n) { note = n; cw_note_on(&c, n, 0); }
 static uint32_t v10(int cc, int how) { return how ? (uint32_t)((cc << 3) | (cc >> 4)) : (uint32_t)cc << 3; }
@@ -114,7 +115,8 @@ int main(void) {
     for (j = 2; j < 33; j++) { double re = 0, im = 0; for (q = 0; q < 256; q++) { double a = 2 * M_PI * q * j / 256; re += cw_mip0[i][q + 1] * sin(a) / 128; im += cw_mip0[i][q + 1] * cos(a) / 128; }
       CHECK(re > -3 && fabs(im) < 3, "wave %d harmonic %d out of phase (%.1f %.1f)", i, j, re, im); up += re * re; }
     CHECK(d0 == 0 && d1 == 0, "wave %d has DC %ld %ld", i, d0, d1);
-    CHECK(fabs(f0re / 15600 - 1) < .02 && fabs(f0im) < 3, "wave %d: the fundamental is %.0f %.1f", i, f0re, f0im);
+    if (!i) f00 = f0re;
+    CHECK(fabs(f0re / f00 - 1) < .001 && f0re > 15000 && fabs(f0im) < 3, "wave %d: the fundamental is %.0f %.1f", i, f0re, f0im);
     CHECK(sqrt(up) < .97 * f0re, "wave %d: more above than at the fundamental", i);
   }
   /* 3. aliasing: one oscillator alone, every wave and half way between, up to the highest note it plays. Whatever is
@@ -157,7 +159,7 @@ int main(void) {
   /* 5. the WAVE knob, thrown: end to end in 30 ms, over and over, on a held chord and a held note, in the knob's own
    * steps; and family to family. No click, no jump in level */
   for (s = 0; s < 3; s++) { float h, mn = 1e9, mxx = 0; int k, n = 0;
-    cw_init(&c); c.envk = c.env_s = 1.f; c.chord = s == 1 ? 0 : 11; c.wave = 0; c.chorus_p = -1; on(s == 1 ? 45 : 55); ms(3000);
+    cw_init(&c); c.envk = c.env_s = 1.f; c.chord = s == 1 ? 0 : 11; c.wave = 0; c.drive_p = -1; on(s == 1 ? 45 : 55); ms(3000);
     for (k = 0; k < 600; k++) {
       if (s < 2) { int z = k % 60; c.wave = z < 30 ? (float)((z % 30) * 1023 / 29) / 1023.f : 1.f - (float)((z % 30) * 1023 / 29) / 1023.f; }
       else if (k % 75 == 0) c.sound = (k / 75 * 5) % 9 - 1;
@@ -217,7 +219,7 @@ int main(void) {
       case 6: cw_alt(&c, (uint32_t)rand() % 1024); break;
       case 7: c.wave = (rand() % 1024) / 1023.f; break;
       case 8: cc(0, 1); cc(127, 1); cc(cw_cc_for_chord(rand() % CW_CHORDS), 1); break;
-      default: cc(127, 1); cc(0, 1); cc(rand() % 32 * 4 + 2, 1); if (rand() & 1) cc(32, 1), cc(95, 1); c.chorus_p = rand() % 201 * .01f - 1; c.eq_p = rand() % 201 * .01f - 1;
+      default: cc(127, 1); cc(0, 1); cc(rand() % 32 * 4 + 2, 1); if (rand() & 1) cc(32, 1), cc(95, 1); c.drive_p = rand() % 201 * .01f - 1; c.eq_p = rand() % 201 * .01f - 1;
         c.motion = rand() % 201 * .01f - 1; c.sound_p = rand() % 3 ? 0 : rand() % 9; c.chord_p = rand() % 5 ? 0 : rand() % 22; c.voicing_p = rand() % 5;
       }
       run(buf, n); t += n;

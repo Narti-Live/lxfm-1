@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Generate CHORDWAVE 3's wavetables.
+"""Generate CHORDWAVE 4's wavetables.
 
 Every wave comes from a formula written for this project: spectra, formants, drawbars, FM and stepped shapes. Nothing
 is copied or sampled from any instrument.
 
-24 waves in a row, eight families of three, dark to bright; the WAVE knob travels the whole row. What makes the trip
+24 waves in a row, eight families of three, from sad to hard; the WAVE knob travels the whole row. What makes the trip
 smooth and safe on a big system:
   - every harmonic of every wave is a sine that starts at zero. Between two waves nothing can cancel: a morph is only
     harmonics getting louder or softer
@@ -22,7 +22,7 @@ import numpy as np
 
 NT, NF = 8, 3
 N0, H0, N1, H1 = 256, 32, 128, 20
-NAMES = ["GLASS", "DUB", "POLY", "STRING", "VOX", "WAVE", "BRASS", "METAL"]
+NAMES = ["TAPE", "DUB", "STRING", "VOX", "HOLLOW", "POLY", "REESE", "RUST"]
 MAXUP = 0.95
 k = np.arange(1, 33, dtype=float)
 
@@ -35,24 +35,24 @@ def spec(w): return np.abs(np.fft.rfft(w) / (len(w) / 2))[1:33]
 
 x = np.arange(4096) / 4096
 WAVES = [
-    # GLASS: a round tone, a house organ, soft FM keys
-    bars({1: 1, 2: .10, 3: .05}), bars({1: 1, 2: .55, 3: .42, 4: .18, 6: .12, 8: .05}),
-    spec(np.sin(2 * np.pi * x + .8 * np.sin(6 * np.pi * x)) + .25 * np.sin(4 * np.pi * x)),
+    # TAPE: a worn, round tone that has been copied too often
+    bars({1: 1, 2: .20, 3: .12, 4: .03}), bars({1: 1, 2: .40, 3: .34, 4: .14, 5: .10, 6: .05, 7: .03}),
+    saw(4) * (1 + .5 * bump(3, 1.4)),
     # DUB: the stab's saw, muffled to open
-    saw(2.6), saw(7), saw(30),
-    # POLY: the oscillator takes a shifted copy away: a pulse that breathes
-    saw(5), saw(14), saw(60),
+    saw(2.6), saw(7), saw(24),
     # STRING: saws with the weight on the 2nd to 5th
-    saw(7) * (1 + .5 * bump(2.5, 1.5)), saw(16) * (1 + .7 * bump(3, 2)), saw(60) * (1 + .9 * bump(4, 2.5)),
-    # VOX: two formants, oh - ah - eh
-    .5 * saw(8) + .55 * bump(2, 1.1) + .16 * bump(4.5, 1.5), .5 * saw(8) + .5 * bump(3, 1.2) + .26 * bump(6, 1.8),
-    .5 * saw(10) + .42 * bump(2.5, 1.2) + .30 * bump(9, 2.2),
-    # WAVE: hollow, then peaks that climb through the harmonics
-    np.where(k % 2 == 1, 1 / k ** 1.4, .06 / k), .5 * saw(9) + .42 * bump(5, 1.2) + .26 * bump(9, 1.6),
-    .5 * saw(9) + .34 * bump(7, 1.8) + .24 * bump(14, 2.6),
-    # BRASS: a formant that opens
-    saw(6) * (1 + 1.1 * bump(3, 1.6)), saw(14) * (1 + 1.5 * bump(5, 2.4)), saw(40) * (1 + 1.8 * bump(7, 3.5)),
-    # METAL: stepped and synced shapes, the cold room
+    saw(6) * (1 + .5 * bump(2.5, 1.5)), saw(13) * (1 + .7 * bump(3, 2)), saw(40) * (1 + .9 * bump(4, 2.5)),
+    # VOX: a choir behind a wall, oh - ah - eh
+    .5 * saw(8) + .55 * bump(2, 1.1) + .14 * bump(4.5, 1.5), .5 * saw(8) + .5 * bump(3, 1.2) + .22 * bump(6, 1.8),
+    .5 * saw(10) + .42 * bump(2.5, 1.2) + .26 * bump(8, 2.2),
+    # HOLLOW: only the odd harmonics, then peaks that climb through them
+    np.where(k % 2 == 1, 1 / k ** 1.4, .04 / k), np.where(k % 2 == 1, 1 / k ** 1.1 + .3 * bump(5, 1.5), .08 / k),
+    np.where(k % 2 == 1, 1 / k + .4 * bump(9, 2.5), .16 / k),
+    # POLY: the oscillator takes a shifted copy away: a pulse that breathes
+    saw(6), saw(16), saw(60),
+    # REESE: full saws, far apart
+    saw(9) * (1 + .5 * bump(2, 1)), saw(20) * (1 + .6 * bump(3, 1.5)), saw(50) * (1 + .8 * bump(5, 2.5)),
+    # RUST: stepped and synced shapes, the cold room
     spec(np.round(6 * np.sin(2 * np.pi * ((x * 1.5) % 1)) * (1 - .5 * x)) / 6),
     spec(np.round(5 * np.sin(2 * np.pi * ((x * 2.6) % 1)) * (1 - .5 * x)) / 5),
     spec(np.round(5 * np.sin(2 * np.pi * ((x * 4.4) % 1)) * (1 - .5 * x)) / 5),
@@ -105,7 +105,7 @@ def interpolator():
 def main(path):
     waves = [shape(w) for w in WAVES]
     assert len(waves) == NT * NF
-    pk = max(np.abs(render(a, 2048, 32)).max() for a in waves)
+    pk = max(np.abs(render(a, 2048, h)).max() for a in waves for h in (H0, H1))
     sc = 32000 / pk
     m = [("cw_mip0", N0, [to16(render(a, N0, H0), sc) for a in waves]),
          ("cw_mip1", N1, [to16(render(a, N1, H1), sc) for a in waves])]

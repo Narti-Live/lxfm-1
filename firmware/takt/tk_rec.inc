@@ -615,6 +615,85 @@ static void rc_gen_drums(void)
     rc_commit(1);
     ui_say("NEW DRUMS ", TK_STYLE_NAME[rc.gstyle]);
 }
+/* NO MAJOR CHORDS (tk_dark.inc), for a line the dice made: the four bars walked through, a bit for every 16th at which the
+ * three tracks together are major. Notes you played stay as they are: only the new line gives way */
+static uint32_t rc_major(const rc_pat_t *p, uint32_t bad[2])
+{
+    uint32_t s, l, n = 0;
+    bad[0] = bad[1] = 0;
+    for (s = 0; s < TK_MMAX; s++) {
+        dk_t d[3];
+        uint32_t ty = CW_ROOT;
+        for (l = 0; l < 3u; l++) {
+            uint32_t back, len = p->len[l] ? p->len[l] : 16u, k = l == RL_T8 ? 1u : l == RL_NTS ? 2u : 0u;
+            d[k].pc = 0, d[k].lo = 255;
+            if (l == RL_NTS && !sq_nts_on())
+                continue;
+            for (back = 0; back < 32u; back++) {    /* the last note of the track, if it still sounds */
+                const rc_sstep_t *a = &p->s[l][rc_at(p, l, (s + len * 32u - back) % len)];
+                if (!a->n)
+                    continue;
+                if (back * 4u < (l == RL_NTS && a->gate < 48u ? 48u : a->gate)) {
+                    uint32_t m = rc_midi(l, a->n);
+                    if (l == RL_NTS)
+                        ty = (a->fl >> 2) % CW_NCH, d[k] = dk_chord(sq_nts_note(m), ty);
+                    else {
+                        dk_add(&d[k], m);
+                        if (l == RL_NYX && a->fl >> 2)
+                            dk_add(&d[k], m + (a->fl >> 2));
+                    }
+                }
+                break;
+            }
+        }
+        if (dk_bad(d, ty))
+            bad[s >> 5] |= 1u << (s & 31u), n++;
+    }
+    return n;
+}
+static void rc_darken(uint32_t l)
+{
+    static const uint8_t TY[6] = {CW_MIN11, CW_DUB, CW_SUS7, CW_QUART, CW_FIFTH, CW_ROOT};
+    uint32_t bad[2], b2[2], n = rc_major(&rc.p, bad), i, k, sc = dk_scale(), left = 12u;
+    while (n && left--) {
+        rc_sstep_t *o = 0, was, best;
+        uint32_t s, bn = n, len = rc.p.len[l] ? rc.p.len[l] : 16u, more = l == RL_NTS ? 6u : l == RL_NYX ? 1u : 0u;
+        for (s = 0; s < TK_MMAX && !((bad[s >> 5] >> (s & 31u)) & 1u); s++)
+            ;
+        for (i = 0; i < 32u; i++) {                 /* the line's note that sounds there */
+            o = &rc.p.s[l][rc_at(&rc.p, l, (s + len * 32u - i) % len)];
+            if (o->n)
+                break;
+        }
+        if (!o || !o->n)
+            return;
+        was = best = *o;
+        for (k = 0; k < 12u + more; k++) {
+            uint32_t m;
+            *o = was;
+            if (k < more) {
+                o->fl = (uint8_t)((o->fl & 3u) | (l == RL_NTS ? TY[k] << 2 : 0u));   /* another colour; one voice */
+            } else {
+                int32_t d = (int32_t)((k - more) / 2u + 1u) * ((k - more) & 1u ? 1 : -1);
+                o->n = (uint8_t)ui_clampi((int32_t)was.n + d, 1, 127);
+                if (l != RL_NTS && !((sc >> (rc_midi(l, o->n) % 12u)) & 1u))
+                    continue;
+                if (l == RL_NTS)
+                    o->fl = (uint8_t)((o->fl & 3u) | (CW_FIFTH << 2));
+            }
+            m = rc_major(&rc.p, b2);
+            if (m < bn) {
+                bn = m, best = *o;
+                if (!m)
+                    break;
+            }
+        }
+        *o = best;
+        if (bn == n)                                /* nothing fits there: a rest, and what was before it rings no longer */
+            o->n = 0;
+        n = rc_major(&rc.p, bad);
+    }
+}
 static void rc_gen_line(uint32_t l)
 {
     uint32_t lane = l == RL_T8 ? 1u : 0u, len = rc.p.len[l], tries, s, n = 0, start, i;
@@ -679,6 +758,7 @@ static void rc_gen_line(uint32_t l)
             n++;
         }
     }
+    rc_darken(l);
     rc.p.var = rc_tp.var, rc.p.vst = (uint8_t)(rc.gstyle + 1u);
     rc.dirty = 1;
     rc_let_go_steps();

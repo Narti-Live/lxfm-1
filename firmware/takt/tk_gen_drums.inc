@@ -942,6 +942,55 @@ static void techno_deep(tk_pat_t *p)
         live &= ~(1u << i);
     }
 }
+/* IRON (PEAK, HYPNO, now and then MINIMAL): over 70 % energy a voice that rests so far strikes every 16th, hard on a 3, 5
+ * or 7 step turn, soft between: the press-shop drive of Tresor and Birmingham. Below that it is not there at all */
+static void techno_iron(tk_pat_t *p)
+{
+    static const uint8_t V[3] = {V_MULTI, V_DRUM2, V_HH2}, CY[4] = {3, 3, 5, 7};
+    uint32_t st = p->style, i, s, cy = CY[tk_rr(4u)], off = tk_rr(3u);
+    if (!tk_chance(st == ST_PEAK ? 65 : st == ST_HYPNO ? 45 : st == ST_MINIMAL ? 20 : 0))
+        return;
+    for (i = 0; i < 3u; i++) {
+        tk_dtrk_t *t = &p->d[V[i]];
+        for (s = 0; s < TK_DMAX && !t->s[s].vel; s++)
+            ;
+        if (s < TK_DMAX)
+            continue;
+        tk_clear(t);
+        for (s = 0; s < TK_DMAX; s++) {
+            uint32_t hard = (s + off) % cy == 0u;
+            if (hard || (s & 1u) || cy == 3u)
+                tk_hit(t, s, hard ? HV(106u, 16u) : HV(48u, 16u), hard ? 188u + tk_rr(20u) : 214u + tk_rr(36u), 240u, 0);
+        }
+        return;
+    }
+}
+/* HANDS (HYPNO, now and then PEAK and DUB): the ritual, tribal side of Hypnus (Feral), the bubbling one (Luigi Tozzi): the two
+ * drums as two hands on one skin. The low one leans on a half-time figure over the four, the high one answers in its
+ * gaps, soft 16ths between; the figure is 12 or 16 long, so against the kick it turns or it stays */
+static void techno_hands(tk_pat_t *p)
+{
+    static const uint16_t LOW[6] = {0x0449u, 0x0491u, 0x0889u, 0x0412u, 0x2449u, 0x1092u};   /* bit s: a low hit on 16th s */
+    uint32_t st = p->style, len = tk_chance(45) ? 12u : 16u, f = tk_rr(6u), s, k = 0, h = 0;
+    tk_dtrk_t *lo = &p->d[V_DRUM1], *hi = &p->d[V_DRUM2];
+    if (!tk_chance(st == ST_HYPNO ? 34 : st == ST_PEAK ? 14 : st == ST_DUB ? 14 : 0))
+        return;
+    tk_clear(lo), tk_clear(hi);
+    tk_clear(&p->d[tk_chance(50) ? V_MULTI : V_HH2]);   /* (two hands take the room of two parts) */
+    for (s = 0; s < len; s++) {
+        if ((LOW[f] >> s) & 1u) {
+            tk_hit(lo, s, (k ? HV(70u, 14u) : HV(88u, 12u)), k ? 60u + k * 22u : 12u, 245u, 0);
+            k++;
+        } else if (!((LOW[f] >> ((s + 1u) % len)) & 1u) || tk_chance(35)) {   /* (a breath before each low hit) */
+            uint32_t loud = h % 3u == 0u;
+            tk_hit(hi, s, loud ? HV(72u, 16u) : HV(38u, 16u), loud ? 72u + h * 8u : 128u + tk_rr(70u), 225u, 0);
+            h++;
+        }
+    }
+    for (s = len; s < TK_DMAX; s++)
+        lo->s[s] = lo->s[s - len], hi->s[s] = hi->s[s - len];
+    lo->len = hi->len = (uint8_t)len;
+}
 static void drums_once(tk_pat_t *p, uint32_t seed)
 {
     drums_once0(p, seed);
@@ -949,6 +998,8 @@ static void drums_once(tk_pat_t *p, uint32_t seed)
         tk_seed(seed ^ 0x7E4Cu);
         techno_layers(p);
         techno_deep(p);
+        techno_hands(p);
+        techno_iron(p);
     }
 }
 

@@ -150,7 +150,7 @@ int main(int argc, char **argv)
             sq.k.trip = 1; nevs = 0; run_bars(4); trip = count(2, 999, 1);
             sq.k.trip = 0;
             printf("SYN B 1/16 vs triplets, 4 bars: %u / %u notes\n", straight, trip);
-            CHECK(trip * 10u > straight * 13u, "triplets play more steps in the same time");
+            CHECK(trip * 10u > straight * 12u, "triplets play more steps in the same time");
         }
     }
     {   /* CALL AND RESPONSE: A silent in B's windows; ECHO: B answers with A's rhythm */

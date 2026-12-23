@@ -50,11 +50,16 @@ typedef struct {
     uint32_t nts_c_free;                            /* CC 55 carries one code at a time: when the last one is through */
     volatile uint8_t nts_alone;                     /* NTS-1 PART: 1 = the drums and the NTS-1 play alone: it plays
                                                      * both synths' lines, chords, single notes and bass */
-    uint8_t nts_c[3];                               /* the sound, voicing and duck last sent (255 none since PLAY) */
+    uint8_t nts_c[4];                               /* the sound, voicing, duck and drive last sent (255 none since PLAY) */
+    uint8_t nts_b6;                                 /* SYN A's line has the flat 6th: a chord under it leaves room for it */
     uint8_t nts_thin;                               /* no chord of SYN A's line sounds now: the NTS-1 (with the Nyx) lays one
                                                      * under it every two bars */
     uint32_t nts_bar2;                              /* the two bars it last did */
     uint32_t nts_h;                                 /* the track's own number: its sound and chord colours */
+    /* NO MAJOR CHORDS: what sounds or still rings (tk_dark.inc): each synth's last note or two and when they began, the
+     * NTS-1's last chord, its end */
+    uint8_t dk_n[TK_NL][2], dk_c, dk_ty;
+    uint32_t dk_t[TK_NL], dk_ct, dk_ce;
     /* NYX FILTER: CC 1 (the mod wheel) on SYN A's channel; the Nyx's MOD jack, patched to CUT, moves its filter */
     volatile uint8_t cc1_on, cc1_target, cc1_jump;
     volatile uint8_t ntsmv_on;                      /* NTS-1 MOVES: TAKT turns the NTS-1's SHAPE and CUTOFF */
@@ -483,7 +488,7 @@ static uint32_t sq_nts_type_of(const tk_pat_t *p, const tk_mstep_t *m)
                                                      * tones the bare tone, which CHORDWAVE 1.1 plays as a wide drone.
                                                      * So the clash comes and goes, and never leaves the cell */
         static const uint8_t CC[TK_NCELL] = {CW_ROOT, CW_FIFTH, CW_FLAT2, CW_TRITONE, CW_TRITONE, CW_FLAT9, CW_TRITONE,
-                                             CW_MINOR};
+                                             CW_MINOR, CW_FIFTH, CW_ADD9};
         uint32_t c = (p->var >> 4) - 1u;
         if (c == 1u)                                /* (ROOT + FIFTH: always an open fifth) */
             return CW_FIFTH;
@@ -515,25 +520,28 @@ static uint32_t sq_nts_type_of(const tk_pat_t *p, const tk_mstep_t *m)
 }
 /* the chord a step gets now. Every 16 bars the track may lean to a relative of its chord (a 9th, an 11th, stacked
  * fourths): the same root and the same mood, another light. Minor families only, and in the keyed genres only notes of
- * the scale. A step without a chord (the NTS-1 ALONE): the bare tone */
-static uint32_t sq_nts_type(const tk_mstep_t *m)
+ * the scale. A step without a chord (the NTS-1 ALONE): the bare tone. ds: the 16th it plays on */
+static uint32_t sq_nts_type(const tk_mstep_t *m, uint32_t ds)
 {
-    static const uint8_t REL[6][3] = {{CW_MIN7, CW_MIN11, CW_ADD9}, {CW_DUB, CW_MIN11, CW_MIN7}, {CW_MIN9, CW_MIN11, CW_ADD9},
-                                      {CW_MINOR, CW_ADD9, CW_ADD9}, {CW_SUS4, CW_SUS7, CW_QUART}, {CW_FIFTH, CW_SUS7, CW_FIFTH}};
+    static const uint8_t REL[6][4] = {{CW_MIN7, CW_MIN9, CW_MIN11, CW_MIN6}, {CW_DUB, CW_MIN9, CW_MIN11, CW_MIN6},
+                                      {CW_MIN9, CW_ADD9, CW_MIN11, CW_MIN6}, {CW_MINOR, CW_ADD9, CW_MIN9, CW_ADD11},
+                                      {CW_SUS4, CW_SUS7, CW_QUART, CW_OPEN11}, {CW_FIFTH, CW_SUS7, CW_FIFTH, CW_OPEN11}};
     uint32_t ty, i, v, k, r, st = sq.pat.style;
     /* a line of single notes, ALONE: for 32 bars of every 48 its core notes open into chords, dark ones */
-    ty = m->chord || !sq.nts_alone || (m->prio == 0u && ((sq.nts_h >> 3) + sq.ds / 256u) % 3u) ?
+    ty = m->chord || !sq.nts_alone || (m->prio == 0u && ((sq.nts_h >> 3) + ds / 256u) % 3u) ?
              sq_nts_type_of(&sq.pat, m) : CW_ROOT;
     if (tk_cell_of(&sq.pat))
         return ty;
-    k = (sq.nts_h >> 5) + sq.ds / 256u;             /* 16 bars each: home, away, home, further, .. */
-    r = (k & 1u) ? 1u + ((k >> 1) & 1u) : 0u;
+    if (sq.nts_thin && sq.nts_b6 && !sq.nts_alone && !m->chord)
+        return CW_MIN11;                            /* (with the 4th in it the flat 6th stays minor: iv over i) */
+    k = (sq.nts_h >> 5) + ds / 256u;                /* 16 bars each: home, away, home, further, .. */
+    r = (k & 1u) ? 1u + (k >> 1) % 3u : 0u;
     for (i = 0; i < 6u && REL[i][0] != ty; i++)
         ;
     if (i >= 6u || !r)
         return ty;
     i = REL[i][r];
-    if (st != ST_DUB && st != ST_DEEP && st != ST_HOUSE && st != ST_GROOVE) {   /* (those move one shape in parallel) */
+    if (i == CW_MIN6 || (st != ST_DUB && st != ST_DEEP && st != ST_HOUSE && st != ST_GROOVE)) {   /* (those move one shape in parallel) */
         const uint8_t *sc = TK_SCALES[sq.k.scale % TK_NSCALE];
         uint32_t mask = 0;
         for (v = 0; v < 7u; v++)
@@ -544,6 +552,15 @@ static uint32_t sq_nts_type(const tk_mstep_t *m)
     }
     return i;
 }
+/* the chord step a SYN A step means on the NTS-1: under a line of single notes, the root */
+static tk_mstep_t sq_nts_step(const tk_mstep_t *m)
+{
+    tk_mstep_t c = *m;
+    if (!m->chord && !sq.nts_alone && sq.nts_thin)
+        c.deg = 0;
+    return c;
+}
+#include "tk_dark.inc"
 /* does this SYN A step go to the NTS-1? */
 static int sq_nts_takes(const tk_mstep_t *m)
 {
@@ -596,9 +613,9 @@ static void sq_nts_release(uint32_t t)
         }
     sq.nts_held = 0;
 }
-/* CHORDWAVE 3's codes on CC 55, which is also its knob B: a hand cannot go from one end to the other between two
- * readings, so 0, 127, v is a chord and 127, 0, 4 v + 2 a command (0-7 one family, 8-11 the voicing, 16-22 the
- * whole row of waves, a little darker or brighter, 24-31 how deep a kick ducks), and the knob stays yours. 6 ms apart, so the NTS-1 takes each for a change of its own. It may start with a note: the
+/* CHORDWAVE 4's codes on CC 55, which is also its knob B: a hand cannot go from one end to the other between two
+ * readings, so 0, 127, v is a chord and 127, 0, 4 v + 2 a command (0-7 one family, 8-11 the voicing, 12-15 how
+ * hard it is driven, 16-22 the whole row of waves, a little darker or brighter, 24-31 how deep a kick ducks), and the knob stays yours. 6 ms apart, so the NTS-1 takes each for a change of its own. It may start with a note: the
  * oscillator still gives that note the chord */
 #define SQ_CODE_GAP (MO_FS * 6u / 1000u * 256u)
 static void sq_nts_code(uint32_t t, int cmd, uint32_t v)
@@ -606,7 +623,7 @@ static void sq_nts_code(uint32_t t, int cmd, uint32_t v)
     uint32_t st = 0xB0u | ((sq.nts_ch - 1u) & 15u);
     if (sq.nev + 3u > SQ_PQ - 16u)
         return;                                     /* (never in the way of a note) */
-    if (sq.nts_c_free - t < SQ_CODE_GAP * 8u)       /* (after the one still on its way) */
+    if (sq.nts_c_free - t < SQ_CODE_GAP * 32u)      /* (after those still on their way) */
         t = sq.nts_c_free;
     sq.nts_c_free = t + SQ_CODE_GAP * 3u;
     sq_push(t, EV_MSG, st, 55u, cmd ? 127u : 0u);
@@ -622,7 +639,7 @@ static void sq_nts_code(uint32_t t, int cmd, uint32_t v)
 static void sq_nts_kick(uint32_t t)
 {
     uint32_t st = 0xB0u | ((sq.nts_ch - 1u) & 15u);
-    if (!sq_nts_on() || sq.nts_sc == 1u || sq.nev + 2u > SQ_PQ - 16u || sq.nts_c_free - t - 1u < SQ_CODE_GAP * 8u)
+    if (!sq_nts_on() || sq.nts_sc == 1u || sq.nev + 2u > SQ_PQ - 16u || sq.nts_c_free - t - 1u < SQ_CODE_GAP * 32u)
         return;
     sq_push(t, EV_MSG, st, 55u, 32u);
     sq_push(t + SQ_CODE_GAP, EV_MSG, st, 55u, 95u);
@@ -641,17 +658,21 @@ static void sq_nts_feed(uint32_t t)
 {
     static const uint8_t VOI[4][4] = {{0, 1, 0, 2}, {1, 0, 1, 3}, {0, 2, 0, 1}, {0, 3, 1, 0}};
     static const uint8_t DUCK[4] = {3, 0, 5, 7};    /* 3.5, 0, 6, 10 dB */
-    uint32_t k, len, want[3];
+    uint32_t k, len, want[4], e = sq.k.l[0].energy;
     if (!sq_nts_on())
+        return;
+    if (sq.ds % 128u == 0u)
+        sq.nts_c[0] = sq.nts_c[1] = sq.nts_c[2] = sq.nts_c[3] = 255u, sq.nts_cc = 255u;
+    if (t - sq.nts_t < MO_FS * 60u / 1000u * 256u)  /* (a note just began: a chord told now would be taken for its own) */
         return;
     if (sq.ds % 16u == 1u && !sq.rec) {
         for (k = 0, len = sq_mlen(0); k < len && !(sq.pat.m[0][k].on && sq.pat.m[0][k].chord &&
                                                   sq.pat.m[0][k].prio <= 25u + sq.k.l[0].energy * 230u / 100u); k++)
             ;
         sq.nts_thin = k >= len;
+        for (k = 0, sq.nts_b6 = 0; k < len; k++)
+            sq.nts_b6 |= sq.pat.m[0][k].on && (sq_semi_of(&sq.pat, &sq.pat.m[0][k], 0, 0) + 1200) % 12 == 8;
     }
-    if (sq.ds % 128u == 0u)
-        sq.nts_c[0] = sq.nts_c[1] = sq.nts_c[2] = 255u, sq.nts_cc = 255u;
     if (sq.rec) {
         uint32_t now = sq.tick / 6u - sq.rz;
         len = sq.rx.len[RL_NTS] ? sq.rx.len[RL_NTS] : 16u;
@@ -666,19 +687,22 @@ static void sq_nts_feed(uint32_t t)
             break;
         }
     } else {
-        uint32_t from = sq.ms[0] + 1u;
+        uint32_t from = sq.ms[0] + 1u, di = sq.k.l[0].div % TK_NDIV, div = sq.trip ? TK_DIVS_T[di] : TK_DIVS[di];
+        uint32_t at = sq.tick / div + 1u;
         len = sq_mlen(0);
         if (sq.nts_thin && !sq.nts_alone) {         /* (the next one is the first note of the next two bars) */
-            uint32_t di = sq.k.l[0].div % TK_NDIV, div = sq.trip ? TK_DIVS_T[di] : TK_DIVS[di];
             if (sq.nts_bar2 == sq.tick / (SQ_TPQ * 8u))
-                from = (sq.nts_bar2 + 1u) * SQ_TPQ * 8u / div;
+                from = at = (sq.nts_bar2 + 1u) * SQ_TPQ * 8u / div;
         }
         for (k = 0; k < len; k++) {
             const tk_mstep_t *m = &sq.pat.m[0][(from + k) % len];
             uint32_t ty;
             if (!m->on || !sq_nts_takes(m) || m->prio > 25u + sq.k.l[0].energy * 230u / 100u)
                 continue;
-            ty = sq_nts_type(m);
+            {
+                const tk_mstep_t c = sq_nts_step(m);
+                ty = sq_nts_type(&c, (at + k) * div / 6u);
+            }
             if (ty != sq.nts_cc) {
                 sq_nts_code(t, 0, ty);
                 return;
@@ -689,7 +713,8 @@ static void sq_nts_feed(uint32_t t)
     want[0] = sq_nts_sound();
     want[1] = sq.rec ? 0u : VOI[(sq.nts_h >> 9) & 3u][(sq.ds / 512u) & 3u];
     want[2] = 24u + DUCK[sq.nts_sc & 3u];
-    for (k = 0; k < 3u; k++)
+    want[3] = e < 30u ? 12u : e < 55u ? 13u : e < 80u ? 14u : 15u;   /* SYN A's energy drives the NTS-1 harder */
+    for (k = 0; k < 4u; k++)
         if (want[k] != sq.nts_c[k]) {
             sq_nts_code(t, 1, want[k] + (k == 1u ? 8u : 0u));
             sq.nts_c[k] = (uint8_t)want[k];
@@ -698,19 +723,24 @@ static void sq_nts_feed(uint32_t t)
 }
 /* a note on the NTS-1: the old one's end, then the root (the note-off and note-on share one
  * status byte), with SYN A's gate (LEGATO: LONG) */
+static uint32_t sq_nts_note(uint32_t n1)
+{
+    int32_t n = (int32_t)n1 + 12 * (int32_t)sq.nts_oct;
+    while (n > 103)
+        n -= 12;                                    /* (the chord's top stays under 127) */
+    while (n < 40)
+        n += 12;                                    /* (under E2 CHORDWAVE plays a bass) */
+    return (uint32_t)n;
+}
 static void sq_nts_chord(uint32_t t, const tk_mstep_t *m, uint32_t n1, uint32_t vel, uint32_t div_q8, uint32_t lgate)
 {
     static const uint8_t GPCT[4] = {45, 85, 160, 160};
     uint32_t ch, type, gate;
-    int32_t n = (int32_t)n1 + 12 * (int32_t)sq.nts_oct;
+    uint32_t n = sq_nts_note(n1);
     if (!sq_nts_on())
         return;
     ch = (sq.nts_ch - 1u) & 15u;
-    type = sq.rec ? m->chord % CW_NCH : sq_nts_type(m);
-    while (n > 103)
-        n -= 12;                                    /* (the chord's top stays under 127) */
-    while (n < 40)
-        n += 12;                                    /* (under E2 CHORDWAVE 2 plays a bass) */
+    type = sq.rec ? m->chord % CW_NCH : sq_nts_type(m, sq.tick / 6u);
     if (type != sq.nts_cc)                          /* (it is told ahead; this is a key, or a pattern just changed) */
         sq_nts_code(t + SQ_CODE_GAP / 2u, 0, type);
     sq_nts_release(t);
@@ -723,6 +753,7 @@ static void sq_nts_chord(uint32_t t, const tk_mstep_t *m, uint32_t n1, uint32_t 
     if (gate < 256u * 40u)
         gate = 256u * 40u;
     sq_push(sq_off_t(t, gate), EV_MOFF, 0x90u | ch, (uint32_t)n, 0);
+    sq.dk_c = (uint8_t)n, sq.dk_ty = (uint8_t)type, sq.dk_ct = t, sq.dk_ce = t + gate;
 }
 
 /* the NTS-1 ALONE plays SYN B's line too: an octave down, where CHORDWAVE 2 is a bass, between SYN A's notes (one that
@@ -810,12 +841,14 @@ static void sq_echo_tick(uint32_t t, uint32_t tq)
             uint32_t n;
             e.deg = sq.echo[sq.echo_i].deg;
             e.oct = sq.echo[sq.echo_i].oct;
-            n = sq_note_of(1, &e, 0, 0);
+            n = dk_bass(sq_note_of(1, &e, 0, 0), t);
             sq_mel_release(1, t, 0);
             sq_note_on(1, t, n, 104);
             sq.held[1][0] = (uint8_t)n;
             sq.held_slide[1] = 0;
             sq_push(t + tq * 5u, EV_MOFF, 0x90u | sq_ch(1), n, 0);
+            sq.m_end[1] = t + tq * 5u;
+            dk_note(1, n, 0, t);
             sq.mflash |= 2u;
         }
         sq.echo_i++;
@@ -889,6 +922,14 @@ static void sq_mel_step(uint32_t lane, uint32_t t, uint32_t div_q8)
     n1 = sq_note_of(lane, m, 0, m->jmp <= e255 ? 1 : 0);
     if (m->chord && sq.voices[lane] >= 2u)          /* (a mono synth would play the chord's top note instead) */
         n2 = sq_note_of(lane, m, m->chord, 0);
+    if (!sq.rec) {                                  /* NO MAJOR CHORDS (REC: your own notes play as you played them) */
+        if (lane == 1u)
+            n1 = dk_bass(n1, t);
+        else
+            dk_lead(&n1, &n2, m, t, sq_nts_on() && sq_nts_takes(m) &&
+                    (m->chord || sq.nts_alone || sq.tick / (SQ_TPQ * 8u) != sq.nts_bar2));
+        dk_note(lane, n1, n2, t);
+    }
     {   /* ACID MOVES: SYN B's accents and slides follow the set (255 in a step means never) */
         uint32_t at = e255, st = e255 * 7u / 10u;
         if (lane == 1u && (sq.acid_acc || sq.acid_sld)) {
@@ -924,9 +965,9 @@ static void sq_mel_step(uint32_t lane, uint32_t t, uint32_t div_q8)
         if (m->chord || sq.nts_alone)
             sq_nts_chord(t, m, n1, vel, div_q8, L->gate);
         else if (b2 != sq.nts_bar2) {               /* one long chord under a line of single notes */
-            tk_mstep_t p = *m;
+            tk_mstep_t p = sq_nts_step(m);          /* (on the root: SYN A moves over it) */
             p.gate = 16;
-            sq_nts_chord(t, &p, n1, 90u, sq_tick_q8() * 24u, 1);
+            sq_nts_chord(t, &p, sq_note_of(0, &p, 0, 0), 90u, sq_tick_q8() * 24u, 1);
         }
         sq.nts_bar2 = b2;
     }
@@ -977,6 +1018,12 @@ static void sq_drive_fill(uint32_t ds, uint32_t t, uint32_t tq)
             continue;                               /* TENSION: the roll thins to the off-beats */
         if (l == 1u && (uint32_t)(t - sq.held_t[1]) < tq * 4u)
             continue;                               /* this 16th has its own bass note */
+        if (!sq.rec) {                              /* (no major chords: the harmony may have moved on since) */
+            if (l == 1u)
+                n = dk_bass(n, t);
+            else if (dk_clash(0, n, 0, t))
+                continue;
+        }
         if (l == 1u && sq.held[1][0] && (sq.held_slide[1] || (int32_t)(t - sq.m_end[1]) < 0)) {
             sl = sq.held_slide[1] && sq.held[1][0] != n;   /* a slide slides into the fill (the T-8's acid) */
             if (!sl)
@@ -995,6 +1042,7 @@ static void sq_drive_fill(uint32_t ds, uint32_t t, uint32_t tq)
         sq.mel_t[l] = (t >> 8) + MO_LAT;
         sq.mel_n[l]++;
         sq.m_end[l] = t + gate;
+        dk_note(l, n, 0, t);
         sq.drive_n[l]++;
         sq.mflash |= (uint8_t)(1u << l);
     }
@@ -1029,8 +1077,9 @@ static void sq_start(uint32_t now_q8)
     sq.nts_cc = 255;                                /* the NTS-1 is told everything again */
     if (!sq.nts_h)
         sq_nts_track(&sq.pat, &sq.pat);
-    sq.nts_c[0] = sq.nts_c[1] = sq.nts_c[2] = 255;
+    sq.nts_c[0] = sq.nts_c[1] = sq.nts_c[2] = sq.nts_c[3] = 255;
     sq.nts_bar2 = ~0u;
+    sq.dk_c = sq.dk_n[0][0] = sq.dk_n[1][0] = 0;
     sq.gn.valid = 0;
     sq.gig_kick_off = 0;
     sq.gig_strip = 0;

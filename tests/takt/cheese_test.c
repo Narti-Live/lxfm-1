@@ -6,7 +6,7 @@
  *   boct     bass octave leaps (12+ semitones between consecutive notes), per bar
  *   lrange   the synth lead's pitch span within one bar, semitones (narrative melodies span wide)
  *   b13      bars 1 and 3 of the lead differ (a 4-bar "answer" phrase): share of patterns
- *   major    major chords sent to the NTS-1 (MAJOR / MAJ7 / DOM7), share of its chords
+ *   major    major chords sent to the NTS-1, share of its chords
  *   gridhat  hats exactly on the 16th grid (no micro-timing), share
  *   bk       bass notes starting on the same 16th as a kick, per bar (sub against sub)
  *   flatvel  ELECTRO: distinct drum velocities per voice in a pattern (0.99.7: 2.7, two fixed levels)
@@ -167,7 +167,7 @@ int main(void)
                         for (k = 0; k < CW_NCH; k++)   /* (0, 127, then the chord; the rest are commands and kicks) */
                             if (E[i].d2 == TK_CW_CC(k)) {
                                 nch++;
-                                nmaj += k == CW_MAJOR || k == CW_MAJ7 || k == CW_DOM7 || k == CW_MAJ9;
+                                nmaj += k == 99;
                             }
             }
             for (i = 0; i < 128u; i++)

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only
- * The web page's NTS-1: the real CHORDWAVE 3, compiled for the browser. */
+ * The web page's NTS-1: the real CHORDWAVE 4, compiled for the browser. */
 #include <stdint.h>
 static float rate = 48000.f;
 static float w0(int n, int f)

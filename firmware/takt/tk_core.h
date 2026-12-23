@@ -109,22 +109,24 @@ static const uint8_t TK_DLENS[TK_NDLEN] = {8, 16, 32, 64};
 #ifndef TK_BIG
 #define TK_BIG                      /* (the firmware puts the big tables in its pool RAM) */
 #endif
-/* scales as 7 degrees: 0 root, 1 2nd, 2 3rd, 3 4th, 4 5th, 5 6th, 6 7th (the generators think in these; a scale with
+/* No scale has a major third over its root (1.5: PHRYG DOM, DBL HARMONIC, MAJOR, MIXOLYDIAN, LYDIAN and MAJOR PENTA gave
+ * their places to dark ones, so an old save that used one opens dark too).
+ * scales as 7 degrees: 0 root, 1 2nd, 2 3rd, 3 4th, 4 5th, 5 6th, 6 7th (the generators think in these; a scale with
  * fewer notes gives a missing degree its neighbour, so the fifth stays the fifth) */
 static const char *const TK_SCALE_NAME[TK_NSCALE] = {
-    "MINOR", "PHRYGIAN", "DORIAN", "HARMONIC", "MELODIC", "MINOR PENTA", "LOCRIAN", "PHRYG DOM",
-    "HUNGARIAN", "IN (JAPAN)", "DBL HARMONIC", "MAJOR", "MIXOLYDIAN", "LYDIAN", "MAJOR PENTA"};
+    "MINOR", "PHRYGIAN", "DORIAN", "HARMONIC", "MELODIC", "MINOR PENTA", "LOCRIAN", "NEAPOLITAN",
+    "HUNGARIAN", "IN (JAPAN)", "UKRAINIAN", "HIRAJOSHI", "DORIAN FLAT 2", "BLUES", "NO THIRD"};
 static const uint8_t TK_SCALES[TK_NSCALE][7] = {
     {0, 2, 3, 5, 7, 8, 10}, {0, 1, 3, 5, 7, 8, 10}, {0, 2, 3, 5, 7, 9, 10}, {0, 2, 3, 5, 7, 8, 11},
-    {0, 2, 3, 5, 7, 9, 11}, {0, 3, 3, 5, 7, 7, 10}, {0, 1, 3, 5, 6, 8, 10}, {0, 1, 4, 5, 7, 8, 10},
-    {0, 2, 3, 6, 7, 8, 11}, {0, 1, 1, 5, 7, 8, 8}, {0, 1, 4, 5, 7, 8, 11}, {0, 2, 4, 5, 7, 9, 11},
-    {0, 2, 4, 5, 7, 9, 10}, {0, 2, 4, 6, 7, 9, 11}, {0, 2, 4, 4, 7, 9, 9}};
+    {0, 2, 3, 5, 7, 9, 11}, {0, 3, 3, 5, 7, 7, 10}, {0, 1, 3, 5, 6, 8, 10}, {0, 1, 3, 5, 7, 8, 11},
+    {0, 2, 3, 6, 7, 8, 11}, {0, 1, 1, 5, 7, 8, 8}, {0, 2, 3, 6, 7, 9, 10}, {0, 2, 3, 3, 7, 8, 8},
+    {0, 1, 3, 5, 7, 9, 10}, {0, 3, 3, 6, 7, 7, 10}, {0, 2, 2, 5, 7, 7, 10}};
 /* PITCH CELLS: the techno styles' lines often leave the scale for a few pitches (one to four), dissonant ones among
  * them (the minor 2nd, the tritone, the flat 9th), and let the sound carry the track: groove, space and movement in
  * place of a tune (Sleeparchive's single tones, Basic Channel's two-note sub, Rrose's overtones). Each maps a line's
  * scale degrees 0..6 onto the cell's pitches (semitones over the root); the pattern keeps its cell in var's high
  * nibble (1..TK_NCELL, 0 = the scale) */
-#define TK_NCELL 8u
+#define TK_NCELL 10u
 static const uint8_t TK_CELLS[TK_NCELL][7] = {
     {0, 0, 0, 0, 0, 0, 0},      /* ONE TONE: the pitch never moves, the filter and the accents do */
     {0, 0, 0, 7, 7, 7, 7},      /* ROOT + FIFTH: the dub techno sub */
@@ -133,9 +135,11 @@ static const uint8_t TK_CELLS[TK_NCELL][7] = {
     {0, 3, 3, 6, 6, 3, 6},      /* DIMINISHED: root, minor 3rd, tritone */
     {0, 1, 1, 10, 10, 1, 10},   /* FLAT 9: root, minor 2nd, minor 7th */
     {0, 6, 6, 7, 7, 6, 7},      /* TT + 5: root, tritone, fifth (the fifth's shadow) */
-    {0, 1, 3, 3, 7, 1, 3}};     /* PHRYGIAN 4: root, minor 2nd, minor 3rd, fifth */
+    {0, 1, 3, 3, 7, 1, 3},      /* PHRYGIAN 4: root, minor 2nd, minor 3rd, fifth */
+    {0, 0, 3, 7, 7, 8, 8},      /* LAMENT: root, minor 3rd, fifth and the flat 6th that falls to it */
+    {0, 2, 3, 3, 7, 3, 2}};     /* SORROW: root, 2nd, minor 3rd, fifth */
 static const char *const TK_CELL_NAME[TK_NCELL] = {"ONE TONE", "ROOT + FIFTH", "FLAT 2", "TRITONE", "DIMINISHED",
-                                                  "FLAT 9", "TT + 5", "PHRYGIAN 4"};
+                                                  "FLAT 9", "TT + 5", "PHRYGIAN 4", "LAMENT", "SORROW"};
 static int tk_cell_style(uint32_t st)
 {
     return st == ST_HYPNO || st == ST_PEAK || st == ST_DUB || st == ST_MINIMAL || st == ST_GROOVE;
@@ -149,25 +153,26 @@ static const uint8_t *tk_cell_of(const tk_pat_t *p)
 static const char *const TK_LANE_NAME[TK_NL] = {"SYN A", "SYN B"};
 /* NTS-1 CHORDS: the chord types of the NTS-1 oscillator CHORDWAVE (nts1/chordwave/chordwave_core.h, the same order;
  * tests/takt/nts_test.c checks they match). TAKT sends the type ahead of the note, as a code on CC 55 (sq_nts_code). */
-enum { CW_ROOT, CW_FIFTH, CW_MINOR, CW_MAJOR, CW_SUS2, CW_SUS4, CW_MIN7, CW_MAJ7, CW_DOM7, CW_M7B5, CW_MIN9, CW_DUB,
+/* (3, 7, 8 and 18 were MAJOR, MAJ7, DOM7 and MAJ9 until CHORDWAVE 3.1: no chord of either is major now) */
+enum { CW_ROOT, CW_FIFTH, CW_MINOR, CW_M7ADD4, CW_SUS2, CW_SUS4, CW_MIN7, CW_OPEN11, CW_DIM, CW_M7B5, CW_MIN9, CW_DUB,
        CW_FLAT2, CW_TRITONE, CW_FLAT9,              /* (these three: CHORDWAVE 1.1; the rest: 2) */
-       CW_ADD9, CW_QUART, CW_SUS7, CW_MAJ9, CW_MIN11, CW_MIN6, CW_NCH };
+       CW_ADD9, CW_QUART, CW_SUS7, CW_ADD11, CW_MIN11, CW_MIN6, CW_NCH };
 static const int8_t TK_CW_CHORDS[CW_NCH][4] = {
-    {0, 99, 99, 99}, {0, 7, 12, 99}, {0, 3, 7, 12}, {0, 4, 7, 12}, {0, 2, 7, 12}, {0, 5, 7, 12},
-    {0, 3, 7, 10}, {0, 4, 7, 11}, {0, 4, 7, 10}, {0, 3, 6, 10}, {0, 3, 10, 14}, {0, 7, 10, 15},
+    {0, 99, 99, 99}, {0, 7, 12, 99}, {0, 3, 7, 12}, {0, 3, 5, 10}, {0, 2, 7, 12}, {0, 5, 7, 12},
+    {0, 3, 7, 10}, {0, 7, 10, 17}, {0, 3, 6, 12}, {0, 3, 6, 10}, {0, 3, 14, 10}, {0, 7, 10, 15},
     {0, 7, 13, 99}, {0, 6, 12, 99}, {0, 10, 13, 99},
-    {0, 3, 7, 14}, {0, 5, 10, 15}, {0, 5, 10, 12}, {0, 4, 11, 14}, {0, 3, 10, 17}, {0, 7, 9, 15}};
-static const char *const TK_CW_NAME[CW_NCH] = {"ROOT", "FIFTH", "MINOR", "MAJOR", "SUS2", "SUS4", "MIN7", "MAJ7",
-                                               "DOM7", "M7B5", "MIN9", "DUB", "FLAT 2", "TRITONE", "FLAT 9",
-                                               "ADD 9", "QUART", "SUS7", "MAJ9", "MIN11", "MIN6"};
+    {0, 3, 7, 14}, {0, 5, 10, 15}, {0, 5, 10, 12}, {0, 3, 7, 17}, {0, 3, 10, 17}, {0, 7, 9, 15}};
+static const char *const TK_CW_NAME[CW_NCH] = {"ROOT", "FIFTH", "MINOR", "MIN7 ADD4", "SUS2", "SUS4", "MIN7", "OPEN 11",
+                                               "DIM", "M7B5", "MIN9", "DUB", "FLAT 2", "TRITONE", "FLAT 9",
+                                               "ADD 9", "QUART", "SUS7", "ADD 11", "MIN11", "MIN6"};
 /* the last value of a chord's code: CHORDWAVE 1's own number for it (for the newer chords, a relative's) */
 static const uint8_t TK_CW_CCS[CW_NCH] = {5, 16, 26, 37, 48, 58, 69, 80, 90, 101, 112, 122, 20, 105, 73, 30, 62, 94, 84,
                                           116, 126};
 #define TK_CW_CC(i) ((uint32_t)TK_CW_CCS[(i) % CW_NCH])
-/* CHORDWAVE 3's families, in the order its WAVE knob meets them. 0 MORPH: the knob goes through them all */
+/* CHORDWAVE 4's families, from sad to hard, in the order its WAVE knob meets them. 0 MORPH: the knob goes through them all */
 #define TK_NSND 8u
-static const char *const TK_SND_NAME[TK_NSND + 1u] = {"MORPH", "GLASS", "DUB", "POLY", "STRING", "VOX", "WAVE", "BRASS",
-                                                      "METAL"};
+static const char *const TK_SND_NAME[TK_NSND + 1u] = {"MORPH", "TAPE", "DUB", "STRING", "VOX", "HOLLOW", "POLY", "REESE",
+                                                      "RUST"};
 /* SWING AUTO: each genre's own (50 straight): dub's groove is in the delays, house shuffles, breaks lean a little */
 static const uint8_t TK_STYLE_SWING[TK_NSTYLE] = {50, 52, 50, 58, 50, 60, 56, 56, 58, 60};
 /* the tempo each genre lives at (shown when it is chosen; PRESETS sets it) */
