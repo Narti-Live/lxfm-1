@@ -1,0 +1,44 @@
+font MD_F3: h 5, 32..126, 69 glyphs, 570 B
+font MD_BIG: h 8, 48..57, 10 glyphs, 90 B
+font MD_ICON: h 5, 97..117, 5 glyphs, 126 B
+tables: /home/runner/work/lxfm-1/lxfm-1/build/gen/felucca_tables.h
+generated waves into /home/runner/work/lxfm-1/lxfm-1/build/genwav
+samples: 1 sets, 24 zones, 74424 B ADPCM
+seek: 16 samples x 127 START states
+
+build/takt.elf:	file format ELF32-pi32v2
+
+Sections:
+Idx Name          Size      Address          Type
+  0               00000000 0000000000000000 
+  1 .text         0002b7a4 0000000002000120 TEXT DATA 
+  2 .ram_text     00000b48 0000000001c00000 TEXT DATA 
+  3 .data         0000002c 0000000001c08000 DATA 
+  4 .bss          0000902c 0000000001c0802c BSS
+  5 .pool         00034204 0000000001c20000 BSS
+  6 .noinit       00001164 0000000001c7c000 BSS
+  7 .shstrtab     00000044 0000000000000000 
+  8 .symtab       00002980 0000000000000000 
+  9 .strtab       00001d38 0000000000000000 
+
+app 181016 B (400548 B free), package /home/runner/work/lxfm-1/lxfm-1/build/takt-1.6-UNTESTED.fwsc 609649 B, identity FM-1_900
+01c7c04c l       .noinit		 00001118 ui_rescue
+01c08020 l       .data		 00000004 ui_rescue_poll.last_bar
+020147aa l     F .text		 00000236 ui_rescue_resume
+0201978e l     F .text		 000001de ui_rescue_save
+01c7c040 g       .noinit		 0000000c bootguard
+
+build/takt.elf:	file format ELF32-pi32v2
+
+Sections:
+Idx Name          Size      Address          Type
+  0               00000000 0000000000000000 
+  1 .text         0002b7a4 0000000002000120 TEXT DATA 
+  2 .ram_text     00000b48 0000000001c00000 TEXT DATA 
+  3 .data         0000002c 0000000001c08000 DATA 
+  4 .bss          0000902c 0000000001c0802c BSS
+  5 .pool         00034204 0000000001c20000 BSS
+  6 .noinit       00001164 0000000001c7c000 BSS
+  7 .shstrtab     00000044 0000000000000000 
+  8 .symtab       00002980 0000000000000000 
+  9 .strtab       00001d38 0000000000000000 
