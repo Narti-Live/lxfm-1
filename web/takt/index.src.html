@@ -104,7 +104,7 @@ select{background:#1b1c1e;color:var(--print);border:1px solid #3a3b3f;border-rad
 <div id="scroller" aria-label="scroll the page"><div class="th"></div></div>
 <main>
 <header>
-  <h1>TAKT <span style="font-size:15px;letter-spacing:.2em;color:var(--print2)">1.3.1</span></h1>
+  <h1>TAKT <span style="font-size:15px;letter-spacing:.2em;color:var(--print2)">1.3.2</span></h1>
   <div class="sub">The FM-1 firmware's own sequencer and tuner, running in your browser: a Vermona DRM1-style kit, an analog-style SYN A and a 303-style SYN B.</div>
 </header>
 
@@ -386,7 +386,7 @@ function buildNts(){
   }
 }
 let handN=0;
-async function handOn(n){handN=n;if(!started)await startAudio();handUntil=ctx.currentTime+8;ntsOn(n,100,ctx.currentTime);if(handN!==n)ntsOff(n,ctx.currentTime)}
+async function handOn(n){handN=n;if(!started){await startAudio();if(!started)return}handUntil=ctx.currentTime+8;ntsOn(n,100,ctx.currentTime);if(handN!==n)ntsOff(n,ctx.currentTime)}
 function handOff(n){if(handN===n)handN=0;if(started)ntsOff(n,ctx.currentTime)}
 function ntsWho(){if(!ctx)return;const o=nSel.w===2?0:1;drumBus.gain.value=S.drums*o;bassBus.gain.value=S.bass*o;synABus.gain.value=S.syna*o}
 let nShown="";
@@ -695,14 +695,27 @@ function frame(ms){
 }
 
 /* ---------------- start */
-$("start").addEventListener("pointerdown",e=>{e.preventDefault();startAudio()});
-async function startAudio(){
-  if(ctx)return;
-  initAudio();await ctx.resume();
-  /* iOS: a silent buffer unlocks output */
-  const s=ctx.createBufferSource();s.buffer=ctx.createBuffer(1,1,ctx.sampleRate);s.connect(ctx.destination);s.start();
+/* a phone may allow sound only when the finger lifts, so every part of a tap tries, and a tap that failed can be repeated */
+for(const ev of ["pointerdown","pointerup","touchend","click"]){
+  $("start").addEventListener(ev,()=>startAudio());
+  document.addEventListener(ev,()=>{if(ctx&&(!started||ctx.state!=="running")) startAudio()},true);
+}
+let startWait=[];
+function startAudio(){
+  if(started){if(ctx.state!=="running") ctx.resume().catch(()=>{});return Promise.resolve()}
+  if(!X||!OSC) return Promise.resolve();            /* (still loading: the next tap) */
+  if(!ctx){initAudio();ctx.addEventListener("statechange",goAudio)}
+  try{const s=ctx.createBufferSource();s.buffer=ctx.createBuffer(1,1,ctx.sampleRate);s.connect(ctx.destination);s.start()}catch(e){}   /* iOS: a silent buffer unlocks output */
+  const p=ctx.resume(); if(p&&p.then) p.then(goAudio,()=>{});
+  goAudio();
+  setTimeout(()=>{const e=$("start");if(!started&&e) e.querySelector(".s").textContent="No sound yet: tap once more. (Audio: "+ctx.state+")"},1200);
+  return started?Promise.resolve():new Promise(r=>startWait.push(r));
+}
+function goAudio(){
+  if(started||!ctx||ctx.state!=="running") return;
   X.sim_nts($("ntsOn").checked?3:0);
   ntsWho(); t0=ctx.currentTime+.05-X.sim_samples()/FS;started=true;$("start").remove();
+  startWait.forEach(r=>r());startWait=[];
 }
 document.addEventListener("keydown",e=>{if(e.code==="Space"&&started&&e.target===document.body){e.preventDefault();if(!e.repeat){X.sim_button(12,1);touchNow()}}});
 document.addEventListener("keydown",e=>{if(e.key==="Shift"&&started&&!e.repeat)X.sim_button(11,1)});
