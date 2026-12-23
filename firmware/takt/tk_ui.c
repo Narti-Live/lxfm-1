@@ -302,7 +302,7 @@ static int ui_save(void)
     s0->cur = ui.cur;
     s0->gig = ui.gig;
     s0->gig.on = 0;                                 /* GIG MODE is switched on for the night, not saved on */
-    s0->x[0] = sq.sc_ch, s0->x[1] = ui_flags2(), s0->x[2] = sq.rec, s0->x[3] = 0;   /* (x[2]: the mode chosen first) */
+    s0->x[0] = sq.sc_ch, s0->x[1] = ui_flags2(), s0->x[2] = sq.rec, s0->x[3] = sq.nts_sc;   /* (x[2]: the mode chosen first) */
     return ts_save(0, s0, sizeof *s0);
 }
 static int ui_load(void)
@@ -339,6 +339,7 @@ static int ui_load(void)
         ui_syn_flags(s0->syn);
         ui_syn_flags2(s0->ver >= 8u ? s0->x[1] : 0u);
         ui_mode0 = s0->ver >= 8u && s0->x[2] == 1u;
+        sq.nts_sc = s0->ver >= 8u ? s0->x[3] & 3u : 0u;
         if (ui.gig.len5 < 6u || ui.gig.len5 > 72u || ui.gig.bpm0 < 80u || ui.gig.bpm1 < 80u)
         {
             uint8_t scr = (uint8_t)(s0->gig.screen % 3u);
@@ -426,7 +427,7 @@ static void ui_rescue_save(uint32_t armed)
     R->k = sq.k;
     R->gig = ui.gig;
     R->run = gr;
-    R->focus = ui.focus;
+    R->focus = (uint8_t)(ui.focus | sq.nts_sc << 4);   /* (bits 4-5: NTS-1 SIDECHAIN) */
     R->flags = ui_flags();
     R->flags2 = ui_flags2();
     R->pat = ui.cur;
@@ -469,6 +470,7 @@ static void ui_rescue_resume(void)                  /* the RAM copy: exactly whe
     ui.gig = R->gig;
     gr = R->run;
     ui.focus = R->focus & 1u;
+    sq.nts_sc = (R->focus >> 4) & 3u;
     ui_syn_flags(R->flags);
     ui_syn_flags2(R->flags2);
     ui.cur = R->pat;
@@ -572,7 +574,7 @@ static void lg_write(uint32_t playing)
     r.drums_ms = gr.drums_ms, r.synth_ms = gr.synth_ms, r.brk_ms = gr.brk_ms;
     r.playing = (uint8_t)playing;
     r.style = ui.cur.style;
-    r.focus = ui.focus;
+    r.focus = (uint8_t)(ui.focus | sq.nts_sc << 4);
     r.flags = ui_flags();
     r.flags2 = ui_flags2();
     r.gig_live = gr.live;
@@ -656,6 +658,7 @@ static void ui_offer_resume(void)
     ui_syn_flags(r->flags);
     ui_syn_flags2(r->flags2);
     ui.focus = r->focus & 1u;
+    sq.nts_sc = (r->focus >> 4) & 3u;
     {   /* (the set goes on from the next bar's one: so does the line) */
         uint32_t b = r->ds ? (r->ds - 1u) / 16u : 0u;
         tl_resume((r->ds + 15u) / 16u, r->tl_pos + (r->ds + 15u) / 16u - b, r->tl_n);
@@ -789,7 +792,7 @@ static uint32_t ui_nyx_range(void) { return ui.gig.spare[0] ? ui.gig.spare[0] : 
 enum { G_MODE, G_RDEL, G_GIG, G_GLEN, G_GBPM0, G_GBPM1, G_GE0, G_GE1, G_GE2, G_GPEAK, G_GPHR, G_GDRUM, G_GSYN, G_GBRK, G_GBLEN, G_GBUILD,
        G_GFILL, G_GDROP, G_GEVO, G_GFOL, G_GEND, G_GHAND, G_GSTOP, G_GSTYLE,
        G_STYLE, G_ROOT, G_SCALE, G_SWING, G_DSTEPS, G_SLOWEV,
-       G_CR, G_CRSPAN, G_ACH, G_AOCT, G_AVOX, G_BCH, G_BOCT, G_BVOX, G_NTS, G_NTSPT, G_NTSSND, G_NTSOCT, G_T8SC,
+       G_CR, G_CRSPAN, G_ACH, G_AOCT, G_AVOX, G_BCH, G_BOCT, G_BVOX, G_NTS, G_NTSPT, G_NTSSND, G_NTSSC, G_NTSOCT, G_T8SC,
        G_NYXF, G_NYXR, G_ACID, G_NTSMV,
        G_DCH, G_OUT, G_CLOCK, G_POL, G_LEVEL, G_EDGE,
        G_TUNER, G_SC, G_TEST, G_LEARN, G_SLEARN, G_A4, G_SCREEN, G_N };
@@ -837,7 +840,8 @@ static const g_row_t G_ROW[G_N] = {
     {"SYN B NOTES", GS_SYN, "1: ONE NOTE (T-8)", "2: CHORDS (A 2-VOICE SYNTH)"},
     {"NTS-1 CHORDS", GS_SYN, "SYN A'S CHORDS AS FULL", "CHORDS ON THE NTS-1"},
     {"NTS-1 PART", GS_SYN, "WITH NYX: ITS CHORDS", "ALONE: ONLY DRM1 + NTS-1"},
-    {"NTS-1 SOUND", GS_SYN, "CHORDWAVE 2. AUTO: A NEW", "TRACK, ANOTHER SOUND"},
+    {"NTS-1 SOUND", GS_SYN, "CHORDWAVE 3. MORPH: KNOB A", "GOES THROUGH ALL EIGHT"},
+    {"NTS-1 SIDECHAIN", GS_SYN, "THE DRM1'S KICK DUCKS THE", "NTS-1, OVER MIDI"},
     {"NTS-1 OCTAVE", GS_SYN, "THE NTS-1'S CHORDS, UP", "OR DOWN FROM SYN A"},
     {"T-8 SIDECHAIN", GS_SYN, "DRM1 KICK TO THE T-8'S BD", "(ITS RHYTHM CH, BD LEVEL 0)"},
     {"NYX FILTER", GS_MOVES, "PATCH NYX MOD TO CUT:", "TAKT MOVES ITS FILTER"},
@@ -995,6 +999,7 @@ static void ui_glo_value(uint32_t row, char *b)
         break;
     case G_NTSPT: str_cpy(b, sq.nts_alone ? "ALONE" : "WITH NYX", 16); break;
     case G_NTSSND: str_cpy(b, TK_SND_NAME[sq.nts_snd % (TK_NSND + 1u)], 16); break;
+    case G_NTSSC: { static const char *const N[4] = {"LIGHT", "OFF", "MID", "DEEP"}; str_cpy(b, N[sq.nts_sc & 3u], 16); break; }
     case G_NTSOCT:
         if (ui_nts_oct() > 0)
             str_cpy(b, "+", 2), fmt_int(b + 1, ui_nts_oct());
@@ -1145,6 +1150,11 @@ static void ui_glo_change(uint32_t row, int32_t d)
     }
     case G_NTSPT: sq.nts_alone = ui_step8(sq.nts_alone, d, 0, 1); break;
     case G_NTSSND: sq.nts_snd = ui_step8(sq.nts_snd, d, 0, TK_NSND); break;
+    case G_NTSSC: {                                 /* OFF, LIGHT, MID, DEEP (kept as LIGHT 0, OFF 1: 1.3 had none) */
+        static const uint8_t POS[4] = {1, 0, 2, 3};
+        sq.nts_sc = POS[ui_step8(POS[sq.nts_sc & 3u], d, 0, 3)];
+        break;
+    }
     case G_NTSOCT: ui_nts_set(ui_nts_ch(), ui_clampi(ui_nts_oct() + d, -2, 2)); break;
     case G_T8SC: {                                  /* OFF, CH 1..16, skipping channels in use */
         int32_t was = sq.sc_ch, c = was;

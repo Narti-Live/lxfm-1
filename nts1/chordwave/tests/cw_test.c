@@ -1,6 +1,7 @@
-/* Host test for CHORDWAVE 2. Build:
+/* Host test for CHORDWAVE 3. Build:
  *   gcc -O2 -Wall -I.. -o /tmp/cw_test cw_test.c -lm && /tmp/cw_test
- * Levels, clicks, tuning, silence, the ALT code against the knob, and two hours of random playing. */
+ * The waves (DC, phase, loudness), aliasing, clicks while the knobs fly, the mix EQ, the duck, tuning, silence, the ALT
+ * codes against a hand, and two hours of random playing. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -53,13 +54,21 @@ int main(void) {
       CHECK(c.envk == .8f, "a chord code moved the envelope knob to %f", c.envk);
       for (j = 0; j < i; j++) CHECK(abs(cw_cc[i] - cw_cc[j]) >= 4, "codes %d and %d too close", i, j);
     }
-    for (i = 0; i < 16; i++) {
-      cw_init(&c); c.envk = .02f;
+    for (i = 0; i < 32; i++) {
+      static const float DB[8] = {0.f, 1.5f, 2.5f, 3.5f, 4.5f, 6.f, 8.f, 10.f};
+      cw_init(&c); c.envk = .02f; c.sound = 5;
       cc(127, how); ms(6); cc(0, how); ms(6); cc(4 * i + 2, how); ms(200);
       CHECK(i >= 8 || c.sound == i, "sound %d came as %d", i, c.sound);
       CHECK(i < 8 || i >= 12 || c.voicing == i - 8, "voicing %d came as %d", i - 8, c.voicing);
-      CHECK(i < 12 || fabsf(c.sub_t - (i - 12) * .5f) < .01f, "sub %d came as %f", i - 12, c.sub_t);
+      CHECK(i < 16 || i > 22 || (c.sound == -1 && fabsf(c.scene - (i - 19) * .5f) < .01f), "morph %d: %d %.2f", i, c.sound, c.scene);
+      CHECK(i < 24 || c.duck_db == DB[i - 24], "duck %d came as %.1f", i, c.duck_db);
       CHECK(c.envk == .02f, "a command moved the envelope knob to %f", c.envk);
+    }
+    for (i = 0; i <= 1023; i += 11) {              /* a kick, wherever the knob is */
+      cw_init(&c); c.envk = c.env_s = i / 1023.f; cw_alt(&c, (uint32_t)i); ms(100); { float k = c.envk;
+      cc(32, how); ms(6); cc(95, how); CHECK(c.dk_n > 0, "knob at %d: a kick missed", i); ms(40);
+      CHECK(c.dk < .66f && c.dk > .6f && c.envk == k, "knob at %d: ducked to %.2f, knob %.3f was %.3f", i, c.dk, c.envk, k);
+      ms(500); CHECK(c.dk > .97f && c.envk == k, "the duck stays"); }
     }
   }
   /* wherever the knob is, and codes one after another with nothing between */
@@ -87,7 +96,7 @@ int main(void) {
       }
     }
     ms(70);
-    CHECK(c.chord == 99 % CW_CHORDS && c.sound == 3, "a hand made a code");
+    CHECK(c.chord == 99 % CW_CHORDS && c.sound == 3 && c.dk > .999f, "a hand made a code");
     CHECK(fabsf(c.envk - (float)(uint32_t)p / 1023.f) < .002f, "the knob is lost: %f %f", c.envk, p / 1023.f);
     if (fails > 9) break;
   }
@@ -97,30 +106,98 @@ int main(void) {
   ms(100); cc(0, 0); ms(6); cc(127, 0); ms(6); cc(cw_cc_for_chord(4), 0); ms(3);
   CHECK(c.s[c.cur].chord == 11, "the next chord's code changed the one sounding");
 
-  /* 2. levels, clicks, silence, in every sound */
-  for (s = 0; s < 8; s++) for (i = 0; i <= 10; i += 2) {
+  /* 2. the waves themselves */
+  for (i = 0; i < CW_NW; i++) {
+    long d0 = 0, d1 = 0; double f0re = 0, f0im = 0, up = 0; int q;
+    for (q = 0; q < 256; q++) { double a = 2 * M_PI * q / 256; d0 += cw_mip0[i][q + 1]; f0re += cw_mip0[i][q + 1] * sin(a) / 128; f0im += cw_mip0[i][q + 1] * cos(a) / 128; }
+    for (q = 0; q < 128; q++) d1 += cw_mip1[i][q + 1];
+    for (j = 2; j < 33; j++) { double re = 0, im = 0; for (q = 0; q < 256; q++) { double a = 2 * M_PI * q * j / 256; re += cw_mip0[i][q + 1] * sin(a) / 128; im += cw_mip0[i][q + 1] * cos(a) / 128; }
+      CHECK(re > -3 && fabs(im) < 3, "wave %d harmonic %d out of phase (%.1f %.1f)", i, j, re, im); up += re * re; }
+    CHECK(d0 == 0 && d1 == 0, "wave %d has DC %ld %ld", i, d0, d1);
+    CHECK(fabs(f0re / 15600 - 1) < .02 && fabs(f0im) < 3, "wave %d: the fundamental is %.0f %.1f", i, f0re, f0im);
+    CHECK(sqrt(up) < .97 * f0re, "wave %d: more above than at the fundamental", i);
+  }
+  /* 3. aliasing: one oscillator alone, every wave and half way between, up to the highest note it plays. Whatever is
+   * not a harmonic is dirt */
+  { double worst = -200; int wi = 0; float wf = 0;
+    static const float F[7] = {82.4f, 233.1f, 466.2f, 479.f, 493.9f, 830.6f, 1150.f};
+    for (i = 0; i < CW_NW - 1; i++) for (j = 0; j < 7; j++) {
+      static int32_t a[48000]; uint32_t ph = 0, inc = (uint32_t)((double)F[j] / 48000 * 4294967296.); int q, hi = F[j] > 480.f;
+      double tot = 0, har = 0, dirt;
+      memset(a, 0, sizeof a);
+      for (q = 0; q + 32 <= 48000; q += 32) cw_osc(a + q, hi ? cw_mip1[i] : cw_mip0[i], hi ? cw_mip1[i + 1] : cw_mip0[i + 1], hi ? 25 : 24, &ph, inc, (i & 1) * 32768, 0, 16384 * 2, 0);
+      for (q = 0; q < 48000; q++) { double h = .5 - .5 * cos(2 * M_PI * q / 48000.); tot += h * h * a[q] * (double)a[q]; }
+      for (q = 1; q * F[j] < 24000 && q < 33; q++) { double re = 0, im = 0; int z; double st = 2 * M_PI * inc / 4294967296. * q, cr = 1, ci = 0, sr = cos(st), si = sin(st);
+        for (z = 0; z < 48000; z++) { double h = .5 - .5 * cos(2 * M_PI * z / 48000.), n; re += h * a[z] * cr; im += h * a[z] * ci; n = cr * sr - ci * si; ci = cr * si + ci * sr; cr = n; }
+        har += (re * re + im * im) * 2 / 48000 * 1.5; }
+      dirt = 10 * log10(fabs(tot - har) / tot + 1e-12);
+      if (dirt > worst) worst = dirt, wi = i, wf = F[j];
+    }
+    printf("aliasing and reading noise: %.0f dB at worst (wave %d, %.0f Hz)\n", worst, wi, wf);
+    CHECK(worst < -55, "dirt %.1f dB", worst);
+  }
+
+  /* 4. levels, clicks, silence, along the knob and in each family */
+  for (s = 0; s < 16; s++) for (i = 0; i <= 10; i += 2) {
     float pk = 0, e = 0, h; int k, n = 48000 * 4;
-    cw_init(&c); c.sound = s; c.envk = c.env_s = i * .1f; c.wave = c.wave_s = .7f; c.chord = 11;
+    cw_init(&c); c.sound = s < 8 ? s : -1; c.envk = c.env_s = i * .1f; c.wave = c.wave_s = s < 8 ? .7f : (s - 8) / 7.f; c.chord = 11;
+    c.x_s = s < 8 ? s * 3 + 1.4f : c.wave * 23;
     for (k = 0; k < 8; k++) {                      /* overlapping chords, a bass between */
       c.chord = (k * 5 + s) % CW_CHORDS; on(k == 5 ? 33 : 48 + k * 3 % 13); run(buf + k * 24000, 12000 + k * 700);
       cw_note_off(&c); run(buf + k * 24000 + 12000 + k * 700, 12000 - k * 700);
     }
     for (k = 0; k < n; k++) { if (fabsf(buf[k]) > pk) pk = fabsf(buf[k]); e += buf[k] * buf[k]; }
     h = hf(buf, n);
-    CHECK(pk < .95f && pk > .3f, "sound %d env %d: peak %.2f", s, i, pk);
-    CHECK(h < -46.f, "sound %d env %d: a click, %.1f dB", s, i, h);
+    CHECK(pk < .95f && pk > .2f, "sound %d env %d: peak %.2f", s, i, pk);
+    CHECK(h < -50.f, "sound %d env %d: a click, %.1f dB", s, i, h);
     if (getenv("V")) printf("sound %d env %.1f peak %.2f rms %.1f dB hf %.1f\n", s, i * .1f, pk, 10 * log10(e / n), h);
     ms(20000);
     { float t[4800]; int z = 1; run(t, 4800); for (k = 0; k < 4800; k++) z &= fabsf(t[k]) < 1e-4f; CHECK(z, "sound %d env %d never ends", s, i); }
   }
-  /* 3. in tune: the root and each chord note are where they should be, within 12 cents */
+  /* 5. the WAVE knob, thrown: end to end in 30 ms, over and over, on a held chord and a held note, in the knob's own
+   * steps; and family to family. No click, no jump in level */
+  for (s = 0; s < 3; s++) { float h, mn = 1e9, mxx = 0; int k, n = 0;
+    cw_init(&c); c.envk = c.env_s = 1.f; c.chord = s == 1 ? 0 : 11; c.wave = 0; c.chorus_p = -1; on(s == 1 ? 45 : 55); ms(3000);
+    for (k = 0; k < 600; k++) {
+      if (s < 2) { int z = k % 60; c.wave = z < 30 ? (float)((z % 30) * 1023 / 29) / 1023.f : 1.f - (float)((z % 30) * 1023 / 29) / 1023.f; }
+      else if (k % 75 == 0) c.sound = (k / 75 * 5) % 9 - 1;
+      run(buf + n, s < 2 ? 48 : 480); n += s < 2 ? 48 : 480;
+    }
+    h = hf(buf, n);
+    for (k = 0; k + 4800 <= n; k += 1200) { float e = 0; int q; for (q = 0; q < 4800; q++) e += buf[k + q] * buf[k + q]; e = sqrtf(e / 4800); if (e < mn) mn = e; if (e > mxx) mxx = e; }
+    printf("knob thrown %d: %.1f dB above 15 kHz, level moves %.1f dB\n", s, h, 20 * log10(mxx / mn));
+    CHECK(h < -58.f, "a click while the wave flies: %.1f dB", h);
+  }
+  /* 6. the mix EQ, measured on noise: the curve asked for, and flat when it is off */
+  { static const float F[9] = {60, 100, 160, 320, 1000, 3700, 6000, 9000, 14000}; double on_[9], off_[9]; int m;
+    for (m = 0; m < 2; m++) { static float x[96000]; int q; float z[5][2] = {{0}};
+      const float a = m ? 0.f : 1.f, gh = .00262f + a * .00785f, gl = .99f - a * .3218f; unsigned r = 1;
+      for (q = 0; q < 96000; q++) { r = r * 1664525u + 1013904223u; x[q] = (float)(int)r / 2147483648.f; }
+      for (q = 0; q < 96000; q += 32) { cw_eq(x + q, z[0], gh, .7654f, 1.f, -.7654f, -1.f); cw_eq(x + q, z[1], gh, 1.8478f, 1.f, -1.8478f, -1.f);
+        cw_eq(x + q, z[2], .020947f, 1.5f, 1.f, -.292f * 1.5f * a, 0.f); cw_eq(x + q, z[3], .24704f, 1.1f, 1.f, -.206f * 1.1f * a, 0.f); cw_eq(x + q, z[4], gl, 1.35f, 0.f, 0.f, 1.f); }
+      for (j = 0; j < 9; j++) { double e = 0, u = 0; int z2; for (z2 = -20; z2 <= 20; z2++) { double f = F[j] * (1 + z2 * .003); u += pow(tone(x + 8000, 88000, f), 2); }
+        r = 1; e = u; (m ? off_ : on_)[j] = 10 * log10(e); } }
+    printf("mix EQ against off:"); for (j = 0; j < 9; j++) printf(" %.0f Hz %+.1f", F[j], on_[j] - off_[j]); printf("\n");
+    CHECK(on_[0] - off_[0] < -20 && on_[1] - off_[1] < -12 && fabs(on_[2] - off_[2] + 3) < 1.6, "the low cut");
+    CHECK(fabs(on_[3] - off_[3] + 3) < .8 && fabs(on_[5] - off_[5] + 2) < 1.2 && fabs(on_[4] - off_[4]) < 1.2, "the dips");
+  }
+  { double lo, all; int k;                         /* and in the sound: a chord leaves the lows, a bass keeps them */
+    cw_init(&c); c.envk = c.env_s = .9f; c.chord = 11; on(55); ms(1500); run(buf, 48000);
+    for (lo = all = 0, k = 20; k < 160; k += 1) lo += pow(tone(buf, 48000, k), 2);
+    for (k = 0; k < 48000; k++) all += buf[k] * buf[k];
+    printf("chord: %.0f dB of it below 160 Hz\n", 10 * log10(lo * 4 / (all / 48000) + 1e-12));
+    CHECK(10 * log10(lo * 4 / (all / 48000)) < -30, "a chord has lows");
+    ms(9000); on(33); ms(300); run(buf, 24000);
+    CHECK(tone(buf, 24000, 55) > .04, "a bass lost its lows (%.3f)", tone(buf, 24000, 55));
+  }
+  /* 7. in tune: the root and each chord note are where they should be, within 12 cents */
   for (i = 0; i < CW_CHORDS; i++) for (j = 0; j < 4; j++) if (cw_chords[i][j] != 99) {
     double f0 = 440 * pow(2, (55 + cw_chords[i][j] - 69) / 12.), best = 0, bf = 0, r;
-    cw_init(&c); c.envk = c.env_s = 1.f; c.chord = i; c.sound = 6; c.wave = c.wave_s = .1f; on(55); ms(900); run(buf, 48000 * 2);
+    cw_init(&c); c.envk = c.env_s = 1.f; c.chord = i; c.wave = c.wave_s = 0.f; c.x_s = 0; c.motion = -1; on(55); ms(900); run(buf, 48000 * 2);
     for (r = -30; r <= 30; r += 2) { double a = tone(buf, 96000, f0 * pow(2, r / 1200)); if (a > best) best = a, bf = r; }
     CHECK(fabs(bf) <= 12 && best > .004, "chord %d note %d: %.0f cents, %.4f", i, j, bf, best);
   }
-  /* 4. one note is alive: its colour is never the same twice in 30 s */
+  /* 8. one note is alive: its colour is never the same twice in 30 s */
   for (s = 0; s < 8; s++) {
     float lo = 1e9, hi = 0; int k;
     cw_init(&c); c.sound = s; c.envk = c.env_s = 1.f; c.chord = 0; on(48); ms(3000);
@@ -130,7 +207,7 @@ int main(void) {
     CHECK(hi > lo * 1.18f, "sound %d stands still: %.3f..%.3f", s, lo, hi);
     if (getenv("V")) printf("sound %d alone: brightness %.3f..%.3f\n", s, lo, hi);
   }
-  /* 5. two hours of anything */
+  /* 9. two hours of anything */
   { long t = 0, end = 48000l * 7200; int bad = 0; float pk = 0; cw_init(&c);
     while (t < end) {
       int n = 64 * (1 + rand() % 200), k;
@@ -140,7 +217,7 @@ int main(void) {
       case 6: cw_alt(&c, (uint32_t)rand() % 1024); break;
       case 7: c.wave = (rand() % 1024) / 1023.f; break;
       case 8: cc(0, 1); cc(127, 1); cc(cw_cc_for_chord(rand() % CW_CHORDS), 1); break;
-      default: cc(127, 1); cc(0, 1); cc(rand() % 16 * 4 + 2, 1); c.chorus_p = rand() % 201 * .01f - 1; c.sub_p = rand() % 201 * .01f - 1;
+      default: cc(127, 1); cc(0, 1); cc(rand() % 32 * 4 + 2, 1); if (rand() & 1) cc(32, 1), cc(95, 1); c.chorus_p = rand() % 201 * .01f - 1; c.eq_p = rand() % 201 * .01f - 1;
         c.motion = rand() % 201 * .01f - 1; c.sound_p = rand() % 3 ? 0 : rand() % 9; c.chord_p = rand() % 5 ? 0 : rand() % 22; c.voicing_p = rand() % 5;
       }
       run(buf, n); t += n;

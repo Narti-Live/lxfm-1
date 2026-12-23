@@ -1,175 +1,145 @@
 #!/usr/bin/env python3
-"""Generate CHORDWAVE's wavetables.
+"""Generate CHORDWAVE 3's wavetables.
 
-Every table here comes from a formula written for this project: spectra,
-pulse widths, hard sync, FM and stepped waves. Nothing is copied or
-sampled from any commercial instrument. The tables are in the spirit of
-early 8-bit wavetable synths: a few keyframes per table that the
-oscillator crossfades between, swept by the SHAPE knob.
+Every wave comes from a formula written for this project: spectra, formants, drawbars, FM and stepped shapes. Nothing
+is copied or sampled from any instrument.
 
-Output: chordwave_tables.h with two band-limited sets (mip levels):
-  mip 0: 256 samples per cycle, harmonics up to 32
-  mip 1: 128 samples per cycle, harmonics up to 11 (for high notes)
-in 8 bits, as those synths had them. 8 times oversampled, so two points are enough to read them cleanly.
-Each wave has its first point again at the end.
+24 waves in a row, eight families of three, dark to bright; the WAVE knob travels the whole row. What makes the trip
+smooth and safe on a big system:
+  - every harmonic of every wave is a sine that starts at zero. Between two waves nothing can cancel: a morph is only
+    harmonics getting louder or softer
+  - the fundamental is the same in all of them, in phase and level, and the harmonics above it together never more than
+    MAXUP of it
+  - no DC: the sum of each stored wave is zero
+  - no harmonic sticks out: each is held under a line that falls 4 dB an octave
+Two band-limited sets, 16 bit, 8 and 6.4 times oversampled:
+  mip 0: 256 points, 32 harmonics, up to 480 Hz        mip 1: 128 points, 20 harmonics, up to 1150 Hz
+and the four-point interpolator that reads them, least squares for just those harmonics: better than cubic Hermite at
+the same cost. A wave is stored from the point before its start to two after its end.
 """
-import numpy as np, sys
+import sys
+import numpy as np
 
-NT, NF = 8, 6                      # tables, keyframes per table
-N0, H0 = 256, 32
-N1, H1 = 128, 11
-OVS = 4096                         # oversampled length for time-domain shapes
-
-NAMES = ["DUB", "POLY", "BRASS", "STRING", "WAVE", "VOX", "GLASS", "METAL"]
-
-
-def from_wave(w):
-    """Harmonic amplitudes/phases (complex) of one oversampled cycle."""
-    c = np.fft.rfft(w) / (len(w) / 2)
-    return c[: 160]
+NT, NF = 8, 3
+N0, H0, N1, H1 = 256, 32, 128, 20
+NAMES = ["GLASS", "DUB", "POLY", "STRING", "VOX", "WAVE", "BRASS", "METAL"]
+MAXUP = 0.95
+k = np.arange(1, 33, dtype=float)
 
 
-def from_amps(a, phase=None):
-    c = np.zeros(160, complex)
-    for k, v in enumerate(a, start=1):
-        if k < 160:
-            # sine phase: sum v * sin(k x)
-            c[k] = -1j * v if phase is None else v * np.exp(1j * phase[k - 1])
-    return c
+def saw(r): return np.exp(-k / r) / k
+def bump(c, w): return np.exp(-((k - c) / w) ** 2)
+def bars(d): return np.array([d.get(int(h), 0.) for h in k])
+def spec(w): return np.abs(np.fft.rfft(w) / (len(w) / 2))[1:33]
 
 
-def k_arr(n=159):
-    return np.arange(1, n + 1, dtype=float)
+x = np.arange(4096) / 4096
+WAVES = [
+    # GLASS: a round tone, a house organ, soft FM keys
+    bars({1: 1, 2: .10, 3: .05}), bars({1: 1, 2: .55, 3: .42, 4: .18, 6: .12, 8: .05}),
+    spec(np.sin(2 * np.pi * x + .8 * np.sin(6 * np.pi * x)) + .25 * np.sin(4 * np.pi * x)),
+    # DUB: the stab's saw, muffled to open
+    saw(2.6), saw(7), saw(30),
+    # POLY: the oscillator takes a shifted copy away: a pulse that breathes
+    saw(5), saw(14), saw(60),
+    # STRING: saws with the weight on the 2nd to 5th
+    saw(7) * (1 + .5 * bump(2.5, 1.5)), saw(16) * (1 + .7 * bump(3, 2)), saw(60) * (1 + .9 * bump(4, 2.5)),
+    # VOX: two formants, oh - ah - eh
+    .5 * saw(8) + .55 * bump(2, 1.1) + .16 * bump(4.5, 1.5), .5 * saw(8) + .5 * bump(3, 1.2) + .26 * bump(6, 1.8),
+    .5 * saw(10) + .42 * bump(2.5, 1.2) + .30 * bump(9, 2.2),
+    # WAVE: hollow, then peaks that climb through the harmonics
+    np.where(k % 2 == 1, 1 / k ** 1.4, .06 / k), .5 * saw(9) + .42 * bump(5, 1.2) + .26 * bump(9, 1.6),
+    .5 * saw(9) + .34 * bump(7, 1.8) + .24 * bump(14, 2.6),
+    # BRASS: a formant that opens
+    saw(6) * (1 + 1.1 * bump(3, 1.6)), saw(14) * (1 + 1.5 * bump(5, 2.4)), saw(40) * (1 + 1.8 * bump(7, 3.5)),
+    # METAL: stepped and synced shapes, the cold room
+    spec(np.round(6 * np.sin(2 * np.pi * ((x * 1.5) % 1)) * (1 - .5 * x)) / 6),
+    spec(np.round(5 * np.sin(2 * np.pi * ((x * 2.6) % 1)) * (1 - .5 * x)) / 5),
+    spec(np.round(5 * np.sin(2 * np.pi * ((x * 4.4) % 1)) * (1 - .5 * x)) / 5),
+]
 
 
-def saw(k, roll):
-    return (1 / k) * np.exp(-k / roll)
+def shape(a):
+    a = np.abs(np.array(a, float))
+    a = a / max(a[0], .35 * a.max())
+    a[0] = 1.
+    a = np.minimum(a, .62 * k ** -.66 + 1. * (k == 1))      # (.62 at the 2nd, falling 4 dB an octave)
+    up = np.sqrt(np.sum(a[1:] ** 2))
+    if up > MAXUP:
+        a[1:] *= MAXUP / up
+    return a
 
 
-def t_dub():
-    """the dub stab's saw, from nearly a sine to open, then with its octave"""
-    k = k_arr()
-    out = [from_amps(saw(k, r)) for r in (1.2, 2.6, 6, 16, 90)]
-    a = saw(k, 90)
-    a[1::2] += 0.8 * saw(k[: len(a[1::2])], 60)
-    return out + [from_amps(a)]
+def render(a, n, hmax):
+    t = np.arange(n) / n * 2 * np.pi
+    taper = np.where(k > hmax, 0, np.where(k > hmax - 5, .5 + .5 * np.cos(np.pi * (k - (hmax - 5)) / 6), 1.))
+    return sum(a[h] * taper[h] * np.sin((h + 1) * t) for h in range(32))
 
 
-def t_poly():
-    """saws: the oscillator subtracts a second, shifted read, which makes a pulse whose width moves"""
-    k = k_arr()
-    return [from_amps(saw(k, r)) for r in (2.0, 5, 11, 24, 60, 400)]
+def to16(w, scale):
+    q = np.round(w * scale).astype(int)
+    d = q.sum()                                             # the rounding's own DC, taken out a unit at a time
+    order = np.argsort(-(w * scale - q) * -np.sign(d))
+    for i in range(abs(d)):
+        q[order[i % len(q)]] -= np.sign(d)
+    assert q.sum() == 0 and np.abs(q).max() < 32700
+    return q
 
 
-def t_brass():
-    """saw with a narrow pulse: a small formant that climbs, as a big poly's brass does"""
-    k = k_arr()
+def interpolator():
+    """4 points, 128 places between the middle two: least squares over 0 .. 0.157 cycles a point, weighted to the lows"""
+    f = np.linspace(0, .157, 120)
+    wt = 1 / (1 + (f / .03) ** 1.0)
     out = []
-    for r, kc, g in ((2.5, 2, .2), (5, 3, .35), (9, 4, .5), (16, 6, .6), (30, 8, .7), (80, 11, .8)):
-        out.append(from_amps(saw(k, r) * (1 + g * 2.2 * np.exp(-((k - kc) / (0.5 * kc)) ** 2))))
-    return out
-
-
-def t_string():
-    """thin saws, little fundamental: made for the ensemble"""
-    k = k_arr()
-    out = []
-    for r, lo in ((3, .9), (6, .8), (12, .65), (24, .55), (60, .45), (300, .35)):
-        a = saw(k, r)
-        a[0] *= lo
-        out.append(from_amps(a))
-    return out
-
-
-def t_wave():
-    """a sweep in the spirit of the first 8-bit wavetable synths: a hollow start, then peaks that travel up
-    through the harmonics, never a plain filter sweep"""
-    k = k_arr()
-    out = [from_amps(np.where(k % 2 == 1, 1 / k ** 1.6, 0.08 / k))]
-    for p1, p2, w in ((3, 5, .9), (5, 9, 1.1), (4, 13, 1.4), (7, 18, 1.8), (10, 25, 2.4)):
-        a = 0.55 / k * np.exp(-k / 9) + 0.55 * np.exp(-((k - p1) / w) ** 2) + 0.4 * np.exp(-((k - p2) / w) ** 2)
-        ph = -np.pi / 2 + np.pi * ((k * (k - 1) / 2) % 2)
-        out.append(from_amps(a, ph))
-    return out
-
-
-def t_vox():
-    k = k_arr()
-    out = []
-    for f1, f2, g in ((1.6, 3, .25), (2, 4, .4), (3, 6, .5), (2.5, 9, .55), (4, 8, .6), (3, 12, .7)):
-        a = 0.5 / k * np.exp(-k / 8) + np.exp(-((k - f1) / 1.1) ** 2) + g * np.exp(-((k - f2) / 1.7) ** 2)
-        ph = np.zeros_like(k)
-        ph[1::2] = np.pi
-        out.append(from_amps(a, ph - np.pi / 2))
-    return out
-
-
-def t_glass():
-    """drawbars into soft FM: house organ, then glassy keys"""
-    out = []
-    for b in ({1: 1}, {1: 1, 2: .45, 3: .22}, {1: 1, 2: .6, 3: .5, 4: .2, 6: .15}):
-        a = np.zeros(32)
-        for h, v in b.items():
-            a[h - 1] = v
-        out.append(from_amps(a))
-    x = np.arange(OVS) / OVS * 2 * np.pi
-    for r, i in ((3, .9), (5, 1.0), (7, 1.5)):
-        out.append(from_wave(np.sin(x + i * np.sin(r * x)) + 0.25 * np.sin(2 * x)))
-    return out
-
-
-def t_metal():
-    """hard sync and stepped waves: the cold room"""
-    x = np.arange(OVS) / OVS
-    out = []
-    for r, steps in ((1.0, 6), (1.5, 6), (2.3, 5), (3.2, 5), (4.6, 4), (6.4, 4)):
-        s = np.sin(2 * np.pi * ((x * r) % 1.0)) * (1 - 0.5 * x)
-        s = np.round(s * steps) / steps + 0.75 * np.sin(2 * np.pi * x)   # (its own note stays the strongest)
-        out.append(from_wave(s))
-    return out
-
-
-def render(c, n, hmax):
-    """Band-limited cycle of n samples from harmonic coefficients c."""
-    x = np.arange(n) / n * 2 * np.pi
-    w = np.zeros(n)
-    for k in range(1, hmax + 1):
-        taper = 1.0
-        if k > hmax - 5:                     # raised-cosine roll-off near the limit
-            taper = 0.5 + 0.5 * np.cos(np.pi * (k - (hmax - 5)) / 6)
-        w += taper * (c[k].real * np.cos(k * x) - c[k].imag * np.sin(k * x))
-    return w
+    for p in range(128):
+        d = p / 128
+        A = np.array([[np.exp(2j * np.pi * fr * m) for m in (-1, 0, 1, 2)] for fr in f]) * wt[:, None]
+        b = np.exp(2j * np.pi * f * d) * wt
+        c = np.linalg.lstsq(np.vstack([A.real, A.imag]), np.concatenate([b.real, b.imag]), rcond=None)[0]
+        q = np.round(c * 16384).astype(int)
+        q[1 if d < .5 else 2] += 16384 - q.sum()            # (exactly 1 at DC)
+        out.append(q)
+    return np.array(out)
 
 
 def main(path):
-    tables = [t_dub(), t_poly(), t_brass(), t_string(), t_wave(), t_vox(), t_glass(), t_metal()]
-    assert len(tables) == NT and all(len(t) == NF for t in tables)
-    m0, m1 = [], []
-    for t in tables:
-        for c in t:
-            w0 = render(c, 2048, H0)
-            rms = np.sqrt(np.mean(w0**2))
-            g = 0.42 / rms
-            pk = np.max(np.abs(w0)) * g
-            if pk > 0.98:
-                g *= 0.98 / pk
-            a = render(c, N0, H0) * g
-            b = render(c, N1, H1) * g
-            # mip 1 keeps the same loudness as mip 0 for the same frame
-            m0.append(np.clip(np.round(a * 127), -127, 127).astype(int))
-            m1.append(np.clip(np.round(b * 127), -127, 127).astype(int))
+    waves = [shape(w) for w in WAVES]
+    assert len(waves) == NT * NF
+    pk = max(np.abs(render(a, 2048, 32)).max() for a in waves)
+    sc = 32000 / pk
+    m = [("cw_mip0", N0, [to16(render(a, N0, H0), sc) for a in waves]),
+         ("cw_mip1", N1, [to16(render(a, N1, H1), sc) for a in waves])]
+    ip = interpolator()
     with open(path, "w") as f:
-        f.write("/* Generated by gen_tables.py: original tables, formulas only. */\n")
-        f.write("#pragma once\n#include <stdint.h>\n")
-        f.write(f"#define CW_NT {NT}\n#define CW_NF {NF}\n#define CW_N0 {N0}\n#define CW_N1 {N1}\n")
-        for name, arr, n in [("cw_mip0", m0, N0), ("cw_mip1", m1, N1)]:
-            f.write(f"static const int8_t {name}[{NT * NF}][{n + 1}] = {{\n")
+        f.write("/* Generated by gen_tables.py: original waves, formulas only. */\n#pragma once\n#include <stdint.h>\n")
+        f.write(f"#define CW_NT {NT}\n#define CW_NF {NF}\n#define CW_NW {NT * NF}\n")
+        for name, n, arr in m:
+            f.write(f"static const int16_t {name}[CW_NW][{n + 3}] = {{\n")
             for i, w in enumerate(arr):
-                f.write("  {" + ",".join(str(v) for v in list(w) + [w[0]]) + "},")
-                f.write(f" /* {NAMES[i // NF]} {i % NF + 1} */\n")
+                w = [w[-1]] + list(w) + [w[0], w[1]]
+                f.write(f"  {{{','.join(map(str, w))}}}, /* {NAMES[i // NF]} {i % NF + 1} */\n")
             f.write("};\n")
-    np.save(path.replace(".h", "_preview.npy"), np.array(m0))
-    print("tables", NT, "x", NF, "bytes", NT * NF * (N0 + N1 + 2))
+        f.write("static const int16_t cw_ip[128][4] = {\n")
+        for i in range(0, 128, 8):
+            f.write("  " + "".join("{%d,%d,%d,%d}," % tuple(r) for r in ip[i:i + 8]) + "\n")
+        f.write("};\n")
+    np.save("/tmp/cw_waves.npy", np.array(waves))
+    # how clean the reading is: the worst error over a full read, against the wave
+    for name, n, arr in m:
+        e = []
+        for a, w in zip(waves, arr):
+            t = np.arange(0, 1, 1 / 65536)
+            i = (t * n).astype(int); p = ((t * n - i) * 128).astype(int)
+            g = sum(ip[p, j] * w[(i + j - 1) % n] for j in range(4)) / 16384
+            tp = 2 * np.pi * t
+            hm = H0 if n == N0 else H1
+            tr = np.where(k > hm, 0, np.where(k > hm - 5, .5 + .5 * np.cos(np.pi * (k - (hm - 5)) / 6), 1.)) * a * sc
+            true = sum(tr[h] * np.sin((h + 1) * tp) for h in range(32))
+            e.append(20 * np.log10(np.std(g - true) / np.std(true)))
+        print(name, "reading error %.0f dB at worst" % max(e))
+    r = [np.sqrt((a ** 2).sum()) for a in waves]
+    print("bytes", NW * (N0 + N1 + 6) * 2 + 1024 if (NW := NT * NF) else 0, "rms spread %.1f dB" % (20 * np.log10(max(r) / min(r))),
+          "peak/fundamental %.2f" % pk)
 
 
 if __name__ == "__main__":

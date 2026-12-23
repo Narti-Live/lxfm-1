@@ -161,10 +161,10 @@ int main(void)
                 ans += w > 2u && !per;
             }
             {   /* the NTS-1's chords: CC 55 values */
-                uint32_t k;
+                uint32_t k, c1 = 255, c2 = 255, was;
                 for (i = 0; i < En; i++)
-                    if (E[i].st == 0xB2u && E[i].d1 == 55u && E[i].d2 && E[i].d2 != 127u)
-                        for (k = 0; k < CW_NCH; k++)
+                    if (E[i].st == 0xB2u && E[i].d1 == 55u && (was = c2 == 0u && c1 == 127u, c2 = c1, c1 = E[i].d2, was))
+                        for (k = 0; k < CW_NCH; k++)   /* (0, 127, then the chord; the rest are commands and kicks) */
                             if (E[i].d2 == TK_CW_CC(k)) {
                                 nch++;
                                 nmaj += k == CW_MAJOR || k == CW_MAJ7 || k == CW_DOM7 || k == CW_MAJ9;

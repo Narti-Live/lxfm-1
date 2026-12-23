@@ -1,23 +1,31 @@
 /*
- * CHORDWAVE 2: a polyphonic chord synth inside one oscillator slot of the Korg NTS-1 (mk1).
+ * CHORDWAVE 3: a polyphonic chord synth inside one oscillator slot of the Korg NTS-1 (mk1), mixed for a club.
  *
- * One MIDI note in, a chord out: four notes of two oscillators each, their own envelope, a 24 dB filter, a sub, a
- * little noise and an ensemble chorus. A new chord does not cut the last one: that one rings out on the second set
- * of voices, as on a polyphonic synth.
- *   SHAPE (knob A, CC 54) : WAVE. through the sound's six waves, dark to bright, the filter opening a little with it
- *   ALT   (knob B, CC 55) : ENVELOPE. left a short dark pluck, middle the dub stab, right a slow open pad: attack,
- *                           decay, release and filter in one
- *   params 1-6            : sound, chord, voicing, chorus, sub, motion
- * TAKT picks the chord and the sound over the same CC 55, in a code no hand can turn (see cw_alt), so the knob stays
- * the player's. A note under E2 (40) is a bass: one note with its sub.
+ * One MIDI note in, a chord out: four notes of two oscillators each, their own envelope and 24 dB filter, a little
+ * noise, a mix EQ, an ensemble chorus, a duck on the kick. A new chord lets the last one ring out on a second set.
+ *   SHAPE (knob A, CC 54) : WAVE. one trip through 24 waves, eight families, dark to bright; everything that makes a
+ *                           family (detune, pulse, filter, chorus, noise) morphs with the wave
+ *   ALT   (knob B, CC 55) : ENVELOPE. left a short dark pluck, middle the dub stab, right a slow open pad
+ *   params 1-6            : sound (AUTO/MORPH or one family), chord, voicing, chorus, mix EQ, motion
+ * TAKT sends chords, commands and kicks over the same CC 55, in codes no hand can turn (see cw_alt). A note under E2
+ * (40) is a bass: one note on a clean sine locked to it, past the low cut.
  *
- * Nothing in here jumps: phases run on, levels, filter and wave glide. Plain C with no SDK dependencies, so the same
- * code runs on the NTS-1 and in the host test. The platform provides CW_W0(note, fine) -> cycles per sample.
+ * The mix: 160 Hz low cut 24 dB, a wide -3 dB at 320 Hz, -2 dB at 3.7 kHz, 9 kHz low-pass, soft safety clip.
+ * Nothing jumps: phases run on; levels, filter, wave and EQ glide. Plain C with no SDK dependencies, so the same code
+ * runs on the NTS-1 and in the host test. The platform provides CW_W0(note, fine) -> cycles per sample.
  */
 #pragma once
 #include <stdint.h>
 #include "chordwave_tables.h"
+#if defined(__ARM_FEATURE_DSP)
+#include <arm_acle.h>
+#endif
 
+#if defined(__arm__)
+#define CW_SMALL __attribute__((noinline, optimize("Os")))   /* (32 KB hold all of it: not every line need be fast) */
+#else
+#define CW_SMALL
+#endif
 #define CW_CHORDS 21
 #define CW_ZONES 12
 #define CW_VOICINGS 4
@@ -54,7 +62,7 @@ static const uint8_t cw_cc[CW_CHORDS] = {5, 16, 26, 37, 48, 58, 69, 80, 90, 101,
                                          116, 126};
 static inline int cw_cc_for_chord(int i) { return cw_cc[i]; }
 /* a 10-bit value to the nearest code's number, -1 if none is within a step and a half */
-static int cw_near(uint32_t v10, const uint8_t *codes, int n) {
+static CW_SMALL int cw_near(uint32_t v10, const uint8_t *codes, int n) {
   int i, best = -1, bd = 13;
   for (i = 0; i < n; i++) {
     int d = (int)v10 - ((codes[i] << 3) | (codes[i] >> 4));
@@ -64,38 +72,35 @@ static int cw_near(uint32_t v10, const uint8_t *codes, int n) {
   return best;
 }
 
-/* ---- the sounds ------------------------------------------------------------------------------------------------ */
+/* ---- the families, in the knob's order --------------------------------------------------------------------------- */
+#define CW_NS 14
 typedef struct {
   float mix2;          /* the second oscillator: below 0 it is subtracted, which with a saw makes a pulse      */
   float cents;         /* its detune; the whole chord spreads by the same                                       */
-  float pw, pwr;       /* locked to the first and shifted by pw, swaying at pwr Hz (0: runs free, detuned)      */
-  float pos2;          /* where in the waves it reads, against the first                                       */
-  float scan;          /* the filter envelope also moves the wave                                              */
+  float pw;            /* (subtracted: shifted by pw, swaying)                                                  */
+  float pos2;          /* which wave it reads, against the first                                                */
+  float scan;          /* the filter envelope also moves the wave, so many waves                                */
   float cut, env;      /* the filter: octaves against knob B's own, and how far the envelope opens it (x)      */
   float res, bp;       /* resonance 0..1, bandpass share                                                       */
-  float sub, noise, chorus, rate;
-  float drive;
-  float g0, g1;        /* loudness, wave knob at 0 and at 1 (measured: every sound plays equally loud)      */
+  float noise, chorus, rate, drive, pwr;
 } cw_sound_t;
 static const cw_sound_t cw_sounds[CW_NT] = {
-  /*           mix2  cents  pw    pwr   pos2  scan   cut   env   res   bp    sub   noise  chor  rate  drive */
-  /* DUB    */ { .75f, 11.f, 0.f,  0.f,  .06f, .10f,  0.0f, 1.00f, .34f, .30f, .20f, .030f, .35f, .31f, 1.25f, 1.48f, 1.39f},
-  /* POLY   */ {-.85f,  5.f, .33f, .37f, .00f, .05f,  0.3f, .85f, .16f, .00f, .32f, .012f, .85f, .51f, 1.05f, 1.10f, 1.06f},
-  /* BRASS  */ { .80f, 14.f, 0.f,  0.f, -.10f, .22f,  0.2f, 1.10f, .22f, .00f, .15f, .006f, .30f, .27f, 1.20f, 1.11f, 1.32f},
-  /* STRING */ { .90f, 10.f, 0.f,  0.f,  .10f, .00f,  0.9f, .55f, .08f, .00f, .06f, .014f, 1.0f, .62f, 1.00f, 1.27f, 1.55f},
-  /* WAVE   */ { .70f,  7.f, 0.f,  0.f,  .22f, .42f,  1.0f, .75f, .12f, .00f, .16f, .004f, .30f, .23f, 1.10f, 1.90f, 2.65f},
-  /* VOX    */ { .75f,  8.f, 0.f,  0.f, -.16f, .16f,  0.8f, .60f, .12f, .00f, .12f, .026f, .70f, .41f, 1.00f, 1.38f, 1.93f},
-  /* GLASS  */ { .60f,  6.f, 0.f,  0.f,  .08f, .24f,  1.1f, .70f, .06f, .00f, .24f, .004f, .55f, .47f, 1.05f, 1.28f, 1.39f},
-  /* METAL  */ { .70f, 19.f, 0.f,  0.f,  .30f, .30f,  0.2f, 1.15f, .46f, .20f, .22f, .022f, .20f, .19f, 1.45f, 1.22f, 1.21f},
+  /*           mix2  cents  pw    pos2  scan   cut   env   res   bp    noise  chor  rate  drive  pwr */
+  /* GLASS  */ { .60f,  6.f, .33f, .30f,  .60f, 1.0f, .70f, .06f, .00f, .004f, .55f, .47f, 1.00f, .4f},
+  /* DUB    */ { .75f, 11.f, .33f, .30f,  .50f, 0.1f, 1.0f, .30f, .30f, .026f, .35f, .31f, 1.15f, .4f},
+  /* POLY   */ {-.85f,  5.f, .33f, .10f,  .30f, 0.3f, .85f, .16f, .00f, .012f, .85f, .51f, 1.05f, .4f},
+  /* STRING */ { .90f, 10.f, .33f, .40f,  .20f, 0.7f, .60f, .08f, .00f, .012f, 1.0f, .62f, 1.00f, .4f},
+  /* VOX    */ { .75f,  8.f, .33f, .50f,  .50f, 0.7f, .60f, .10f, .00f, .020f, .70f, .41f, 1.00f, .4f},
+  /* WAVE   */ { .70f,  7.f, .33f, .60f, 1.10f, 0.7f, .75f, .10f, .00f, .004f, .40f, .23f, 1.05f, .4f},
+  /* BRASS  */ { .80f, 13.f, .33f, .40f,  .80f, 0.2f, 1.0f, .18f, .00f, .006f, .40f, .27f, 1.10f, .4f},
+  /* METAL  */ { .70f, 17.f, .33f, .70f,  .90f,-0.2f, 1.1f, .22f, .15f, .016f, .30f, .19f, 1.20f, .4f},
 };
-
-/* the sub under a chord or a single note, against a bass's: measured, so that the note played is what you hear and the
- * sub, an octave down, stays 9 dB under it (2.0 had it on top, which sounded an octave too low) */
-static const float cw_subc[CW_NT] = {.26f, .20f, .38f, .68f, .17f, .25f, .20f, .29f};
+/* the loudness of each wave, measured (weighted as the ear hears it) so that the whole knob plays equally loud */
+static const float cw_lvl[CW_NW] = {1.282f, 1.089f, 1.251f, 1.301f, 1.334f, 1.154f, 1.016f, 0.805f, 0.831f, 0.996f, 0.874f, 0.861f, 0.994f, 0.936f, 0.945f, 1.027f, 0.936f, 0.918f, 0.959f, 0.903f, 0.934f, 1.020f, 0.978f, 0.956f};
 
 /* one set of voices: a whole chord */
 typedef struct {
-  uint32_t ph[4], ph2[4], sph;
+  uint32_t ph[4], ph2[4];
   float amp[4];                    /* each note's weight, glides */
   float w[4];                      /* its pitch, cycles a sample */
   float pw[4];                     /* the second read's offset now, cycles */
@@ -103,25 +108,24 @@ typedef struct {
   float atk, dec, sus, rel, fdec;  /* per chunk */
   float bright, wob;               /* this note's own little difference */
   float z[4];                      /* the filter: two 12 dB stages */
-  float g, sub, posa, mk, back;
+  float g, posa, mk, back, m2;
   float floor;                     /* a pad after a pad: it starts from the level of the last */
   int stage;                       /* 0 off, 1 attack, 2 decay, 3 released */
-  int note, fine, bass, chord, snd;
+  int note, fine, bass, chord;
 } cw_set_t;
 
 typedef struct {
   /* the player's */
   float wave, envk;                /* knob A, knob B */
   int sound_p, chord_p, voicing_p; /* the menu: 0 = AUTO (TAKT), else 1.. */
-  float chorus_p, sub_p, motion;   /* -1..1, 0 the sound's own */
+  float chorus_p, eq_p, motion;    /* -1..1, 0 the sound's own; the EQ: -1 off, 1 twice as deep */
   /* TAKT's */
-  int sound, chord, voicing;
-  float sub_t;
+  int sound, chord, voicing;       /* sound: -1 MORPH, 0-7 one family */
+  float scene, duck_db;            /* where round the knob this track lives; how deep a kick ducks */
   /* the code on ALT */
   uint32_t r1, r2;                 /* the last two values */
   int pend, late;                  /* a jump waiting to be told from a code; chunks since the note began */
   uint32_t pend_v;
-  int undo_n; float undo;          /* a code that began right next to the knob was taken for a turn: taken back */
   /* state */
   cw_set_t s[2];
   int cur, gate;
@@ -129,6 +133,9 @@ typedef struct {
   float walk, walk_to;
   uint32_t rnd;
   float wave_s, env_s;             /* the knobs, smoothed */
+  float x_s;                       /* where on the row of waves */
+  float q[5][2], eq_s;             /* the mix EQ */
+  float dk, dk_g; int dk_n;        /* the duck: now, its floor, chunks it still holds */
   float hp, cph[2], cd[2];
   float ch_now;
   int16_t dl[512];
@@ -168,13 +175,15 @@ static inline float cw_rand(cw_t *c) {             /* -1..1 */
   return (float)(int32_t)c->rnd * (1.f / 2147483648.f);
 }
 
-static void cw_init(cw_t *c) {
+static CW_SMALL void cw_init(cw_t *c) {
   uint32_t i;
   uint8_t *p = (uint8_t *)c;
   for (i = 0; i < sizeof *c; i++) p[i] = 0;
   c->wave = c->wave_s = .4f; c->envk = c->env_s = .45f;
   c->chord = 6;
-  c->sub_t = 1.f;
+  c->sound = -1;
+  c->x_s = c->wave * (float)(CW_NW - 1);
+  c->dk = 1.f; c->duck_db = 4.f;
   c->rnd = 0x2F6E2B1u;
   c->pend = 0; c->late = 1000;
   c->r1 = c->r2 = 512;
@@ -189,46 +198,57 @@ static void cw_init(cw_t *c) {
   c->out_n = CW_CHUNK;
 }
 
-/* ---- ALT: the player's knob and TAKT's code on one controller ---------------------------------------------------
+/* ---- ALT: the player's knob and TAKT's codes on one controller --------------------------------------------------
  * 0, 127, v  : v = the chord (cw_cc_for_chord)
- * 127, 0, v  : v = a command, 4 n + 2: 0-7 the sound, 8-11 the voicing, 12-15 the sub (off .. full)
- * A knob cannot go from one end to the other between two readings, so nothing it does is taken for a code. A value far
- * from the knob's last waits 60 ms for the rest of a code before it counts as a (very fast) turn. */
-#define CW_LATE (48000 * 30 / 1000 / CW_CHUNK)     /* a chord that comes up to 30 ms after its note still is that note's */
+ * 127, 0, v  : v = a command, 4 n + 2: 0-7 one family, 8-11 the voicing, (12-15 were 2.x's sub), 16-22 the whole row,
+ *              from a little darker to a little brighter, 24-31 how deep a kick ducks
+ * 32, 95     : a kick, now
+ * A knob cannot go that far between two readings, so nothing it does is taken for a code. A value far from the knob's
+ * last waits 60 ms for the rest of a code before it counts as a (very fast) turn; one that a code starts or goes on
+ * with waits 15 ms. */
+#define CW_LATE (48000 * 45 / 1000 / CW_CHUNK)     /* a chord that comes up to 45 ms after its note still is that note's */
 static int cw_chord_now(const cw_t *c) { return c->chord_p ? c->chord_p - 1 : c->chord; }
-static void cw_alt(cw_t *c, uint32_t v) {
+static CW_SMALL void cw_alt(cw_t *c, uint32_t v) {
+  static const float DB[8] = {0.f, 1.5f, 2.5f, 3.5f, 4.5f, 6.f, 8.f, 10.f};
   const uint32_t a = c->r2, b = c->r1;
   int32_t d;
+  int code = v <= 7u || v >= 1016u || (v >= 256u && v <= 262u) || (v >= 760u && v <= 767u);
   c->r2 = b; c->r1 = v;
+  if (b >= 256u && b <= 262u && v >= 760u && v <= 767u) {
+    if (c->duck_db > 0.f) {
+      c->dk_g = cw_exp2(-c->duck_db * .16610f);
+      c->dk_n = 48000 * 35 / 1000 / CW_CHUNK;
+    }
+    c->pend = 0; c->r2 = c->r1 = 512;
+    return;
+  }
   if (a <= 15u && b >= 1000u) {
     int i = cw_near(v, cw_cc, CW_CHORDS);
     if (i >= 0) {
       c->pend = 0;
-      if (c->undo_n) c->envk = c->undo, c->undo_n = 0;
       c->chord = i;
       if (c->late < CW_LATE && !c->s[c->cur].bass) c->s[c->cur].chord = cw_chord_now(c);
       c->r2 = c->r1 = 512;                         /* (the next code starts afresh) */
       return;
     }
   }
-  if (a >= 1000u && b <= 15u && v < 520u) {
-    int n = ((int)v - 8) / 32;                     /* 4 n + 2 in 7 bits is 32 n + 16 in 10 */
+  if (a >= 1000u && b <= 15u && v >= 16u && v < 1016u && ((v - 16u) & 31u) <= 7u) {
+    const int n = (int)(v - 16u) >> 5;
     c->pend = 0;
-    if (c->undo_n) c->envk = c->undo, c->undo_n = 0;
     if (n < 8) c->sound = n;
     else if (n < 12) c->voicing = n - 8;
-    else if (n < 16) c->sub_t = (float)(n - 12) * (1.f / 3.f) * 1.5f;
+    else if (n >= 16 && n < 23) c->sound = -1, c->scene = (float)(n - 19) * .5f;
+    else if (n >= 24) c->duck_db = DB[n - 24];
     c->r2 = c->r1 = 512;
     return;
   }
   d = (int32_t)v - (int32_t)(c->envk * 1023.f);
-  if (d > 160 || d < -160) {
-    c->pend = 48000 * 60 / 1000 / CW_CHUNK;
+  if (d > 160 || d < -160 || code) {
+    c->pend = 48000 * (d > 160 || d < -160 ? 60 : 15) / 1000 / CW_CHUNK;
     c->pend_v = v;
     return;
   }
   c->pend = 0;
-  if ((v <= 15u || v >= 1000u) && !c->undo_n) c->undo = c->envk, c->undo_n = 48000 * 60 / 1000 / CW_CHUNK;
   c->envk = (float)v * (1.f / 1023.f);
 }
 
@@ -237,7 +257,7 @@ static void cw_kind(const cw_t *c, cw_set_t *s) {
   s->bass = s->note < CW_BASS_BELOW;
   s->chord = s->bass ? 0 : cw_chord_now(c);
 }
-static void cw_note_on(cw_t *c, int note, int fine) {
+static CW_SMALL void cw_note_on(cw_t *c, int note, int fine) {
   cw_set_t *o = &c->s[c->cur], *s;
   const float b = c->envk;
   float dec;
@@ -250,7 +270,6 @@ static void cw_note_on(cw_t *c, int note, int fine) {
   s = &c->s[c->cur];
   s->note = note; s->fine = fine;
   cw_kind(c, s);
-  s->snd = (c->sound_p ? c->sound_p - 1 : c->sound) % CW_NT;
   s->back = 1.f;
   s->floor = o != s && b > .5f ? o->lv * .8f : 0.f;
   s->wob = cw_rand(c);
@@ -275,7 +294,7 @@ static void cw_note_off(cw_t *c) {
 }
 
 /* Voice semitone offsets for a chord and voicing. Returns voice count. */
-static int cw_voices(int chord, int voicing, int off[4]) {
+static CW_SMALL int cw_voices(int chord, int voicing, int off[4]) {
   const int8_t *ch = cw_chords[chord];
   int n = 0, i;
   for (i = 0; i < 4; i++) if (ch[i] != 99) off[n++] = ch[i];
@@ -290,23 +309,35 @@ static int cw_voices(int chord, int voicing, int off[4]) {
   return n;
 }
 
-/* one oscillator into the mix, a chunk: two neighbouring waves read at the same place and mixed
- * (fr, dfr: 16.16 of a wave; am, dam: 16.16). Mixing the two waves first takes the fewest steps */
+/* one oscillator into the mix, a chunk: four points of two neighbouring waves, interpolated, then the two mixed
+ * (fr, dfr: 16.16 of a wave; am, dam: 16.16) */
 static __attribute__((noinline))
-void cw_osc(int32_t *restrict acc, const int8_t *restrict a, const int8_t *restrict b, uint32_t sh, uint32_t *php,
+void cw_osc(int32_t *restrict acc, const int16_t *restrict a, const int16_t *restrict b, uint32_t sh, uint32_t *php,
             uint32_t inc, int32_t fr, int32_t dfr, int32_t am, int32_t dam) {
   uint32_t ph = *php;
   int32_t *const end = acc + CW_CHUNK;
   /* the wave and the level move in steps of 8 samples (a sixth of a millisecond) */
   while (acc != end) {
-    const int32_t f8 = fr >> 8, a8 = am >> 6;
+    const int32_t f14 = fr >> 2, a14 = am >> 2, A = (a14 * (16384 - f14)) >> 8, B = (a14 * f14) >> 8;
     int32_t *const e8 = acc + 8;
 #pragma GCC unroll 1
     while (acc != e8) {
-      const uint32_t x = ph >> sh, i = x >> 8;     /* 8 bits of a point */
-      const int32_t p = a[i], q = a[i + 1u];
-      const int32_t u = p * 256 + (b[i] - p) * f8, w = q * 256 + (b[i + 1u] - q) * f8;
-      *acc++ += ((u + (((w - u) * (int32_t)(x & 255u)) >> 8)) * a8) >> 10;
+      const uint32_t i = ph >> sh;
+      const int16_t *const c = cw_ip[(ph >> (sh - 7u)) & 127u], *const pa = a + i, *const pb = b + i;
+#if defined(__ARM_FEATURE_DSP)
+      int32_t c0, c1, p0, p1, u, w;
+      __builtin_memcpy(&c0, c, 4); __builtin_memcpy(&c1, c + 2, 4);
+      __builtin_memcpy(&p0, pa, 4); __builtin_memcpy(&p1, pa + 2, 4);
+      u = __smlad(p1, c1, __smuad(p0, c0));
+      __builtin_memcpy(&p0, pb, 4); __builtin_memcpy(&p1, pb + 2, 4);
+      w = __smlad(p1, c1, __smuad(p0, c0));
+      *acc = __smlawt(__smlawt(*acc, A, u), B, w);
+#else
+      const int32_t u = pa[0] * c[0] + pa[1] * c[1] + pa[2] * c[2] + pa[3] * c[3];
+      const int32_t w = pb[0] * c[0] + pb[1] * c[1] + pb[2] * c[2] + pb[3] * c[3];
+      *acc += (int32_t)(((int64_t)A * (u >> 16)) >> 16) + (int32_t)(((int64_t)B * (w >> 16)) >> 16);
+#endif
+      acc++;
       ph += inc;
     }
     fr += dfr * 8; am += dam * 8;
@@ -314,18 +345,33 @@ void cw_osc(int32_t *restrict acc, const int8_t *restrict a, const int8_t *restr
   *php = ph;
 }
 
+/* the family at x on the row: its middle wave is its own, between two families everything is between */
+static CW_SMALL void cw_at(float x, cw_sound_t *o) {
+  float t = (x - 1.f) * (1.f / (float)CW_NF);
+  const float *a, *b;
+  float *d = (float *)o;
+  int i, f;
+  t = t < 0.f ? 0.f : t > (float)(CW_NT - 1) - .001f ? (float)(CW_NT - 1) - .001f : t;
+  i = (int)t; t -= (float)i;
+  a = (const float *)&cw_sounds[i]; b = (const float *)&cw_sounds[i + 1];
+  for (f = 0; f < CW_NS; f++) d[f] = a[f] + (b[f] - a[f]) * t;
+}
+static int cw_family(const cw_t *c) { return c->sound_p ? c->sound_p - 1 : c->sound; }   /* -1: the whole row */
+
 /* a chunk of one set, through its filter, added to out */
 static void cw_set_render(cw_t *c, cw_set_t *s, float *out) {
-  const cw_sound_t *S = &cw_sounds[s->snd];
+  cw_sound_t SS;
+  const cw_sound_t *const S = &SS;
   static int32_t acc[CW_CHUNK];
   static const float spread[4] = {-.35f, .8f, -.9f, .6f};
-  static const float uamp[4] = {1.f, .50f, .34f, .24f};   /* one note: doubled, an octave up, a fifth over that */
+  static const float uamp[2][4] = {{1.f, .50f, .34f, .24f}, {1.f, .25f, .25f, 0.f}};  /* one note: doubled, an octave up,
+                                                                       * a fifth over that; a bass: mostly itself */
   static const int8_t uoff[4] = {0, 0, 12, 19};
   const float mot = 1.f + c->motion, inv = 1.f / (float)CW_CHUNK;
   const float b = c->env_s;
+  const int fam = cw_family(c);
   int off[4] = {0, 0, 0, 0}, nv, v, i;
-  float a1[4], sum = 0.f, r, lv0 = s->lv, lv1, pos, posb, g1, fc, fmax;
-  float voct = 0.f;
+  float a1[4], sum = 0.f, r, lv0 = s->lv, lv1, pos, g1, fc, norm, m20, m21;
 
   /* the envelopes */
   if (s->stage == 1) {
@@ -347,87 +393,94 @@ static void cw_set_render(cw_t *c, cw_set_t *s, float *out) {
   }
   lv1 = s->lv;
 
-  /* where in the waves: the knob, the slow wander, the envelope */
-  pos = c->wave_s + .05f * mot * cw_wave(c->lfo[8]) + .05f * mot * c->walk + .03f * mot * s->bright;
-  pos = pos * (s->bass ? .7f : 1.f) + S->scan * (s->fe - .35f);
-  posb = pos + S->pos2;
-  if (!s->g) s->posa = pos;                        /* (the first time) */
+  /* where on the row: the knob, the slow wander, the envelope; one family keeps to its own three waves */
   {
-    float d = pos - s->posa;                       /* a new note's sweep takes 4 ms at the soonest */
-    const float mx = (float)CW_CHUNK / 192.f * .5f;
-    pos = s->posa; d = d > mx ? mx : d < -mx ? -mx : d;
-    s->posa += d; posb = pos + S->pos2;
-    pos = cw_clip01(pos); posb = cw_clip01(posb);
-    r = d;
+    const float lo = fam < 0 ? 0.f : (float)(fam * CW_NF), hi = fam < 0 ? (float)(CW_NW - 1) : lo + (float)(CW_NF - 1);
+    const float wd = (fam < 0 ? .55f : .22f) * mot, mx = .12f;
+    float d;
+    cw_at(c->x_s, &SS);
+    pos = c->x_s + (fam < 0 ? c->scene : 0.f) + wd * (cw_wave(c->lfo[8]) + c->walk + .5f * s->bright) +
+          S->scan * (s->fe - .35f);
+    pos = pos < lo ? lo : pos > hi ? hi : pos;
+    if (!s->g) s->posa = pos;                      /* (the first time) */
+    d = pos - s->posa;                             /* a wave takes 5 ms at the soonest, whoever moves it */
+    d = d > mx ? mx : d < -mx ? -mx : d;
+    pos = s->posa; s->posa += d; r = d;
+    if (d) cw_at(pos, &SS);
   }
 
   nv = cw_voices(s->chord, s->bass ? 0 : c->voicing_p ? c->voicing_p - 1 : c->voicing, off);
   for (i = 0; i < CW_CHUNK; i++) acc[i] = 0;
   for (v = 0; v < 4; v++) {
-    a1[v] = nv > 1 ? (v < nv ? 1.f : .45f) : (s->bass && v == 3 ? 0.f : uamp[v]);
+    /* (a high note alone: less of the octave and the fifth over it, they would be the loudest thing at 2 kHz) */
+    a1[v] = nv > 1 ? (v < nv ? 1.f : .45f) : uamp[s->bass][v] * (v > 1 ? 1.f - .85f * cw_clip01((float)(s->note - 58) * .05f) : 1.f);
     sum += a1[v] * a1[v];
   }
+  /* the second oscillator's level: on its way from added to subtracted it passes zero, and only there it changes from
+   * running free to being locked */
+  m20 = s->m2; m21 = S->mix2 * (s->bass ? .4f : nv > 1 ? 1.f : 1.f - .55f * cw_clip01((float)(s->note - 58) * .05f));
+  if (m20 == 0.f && lv0 == 0.f) m20 = m21;
+  m21 = m20 + (m21 - m20 > .08f ? .08f : m21 - m20 < -.08f ? -.08f : m21 - m20);
+  if (m20 * m21 < 0.f) m21 = 0.f;
+  s->m2 = m21;
   {                                                /* the same loudness for every chord: 1 / sqrt(sum) */
     float q = 1.15f - .17f * sum;
     for (i = 0; i < 4; i++) q *= 1.5f - .5f * sum * q * q;
-    voct = q * .50f / (1.f + .45f * (S->mix2 < 0.f ? -S->mix2 : S->mix2));
+    norm = q * .50f / (1.f + .45f * (m21 < 0.f ? -m21 : m21));
   }
   for (v = 0; v < 4; v++) {
     int nn = s->note + (nv > 1 ? (v < nv ? off[v] : 12) : uoff[v]);
     const float dr = cw_wave(c->lfo[v]) * mot, dr2 = cw_wave(c->lfo[4 + v]) * mot;
-    float w, w2, am0 = s->amp[v], am1 = a1[v] * voct, f;
+    float w, w2, am0 = s->amp[v], am1 = a1[v] * norm;
     uint32_t inc, inc2;
     int k, hi;
-    if (nn > 120) nn = 120;
+    while (nn > 85) nn -= 12;                      /* (over 1150 Hz even the short waves would alias: an octave down) */
     w = CW_W0(nn, s->fine);
     w *= 1.f + 5.8e-4f * (S->cents * .30f * spread[v] + dr * (v ? 1.6f : .5f));
-    if (s->w[v] == 0.f) s->w[v] = w;
     s->w[v] = w;
-    f = w * 48000.f;
     s->amp[v] = am0 + (am1 - am0) * .25f;          /* a weight takes a few ms to change */
     am1 = s->amp[v];
     if (am0 + am1 < 1e-5f) continue;
     inc = (uint32_t)(w * 4294967296.f);
-    if (S->pw != 0.f) {                            /* locked: a pulse, its width swaying */
-      const float pw = S->pw + .17f * mot * dr2, dpw = (pw - s->pw[v]) * .02f;
+    if (m20 < 0.f || m21 < 0.f) {                  /* locked: a pulse, its width swaying */
+      const float pw = S->pw + .15f * mot * dr2, dpw = (pw - s->pw[v]) * .02f;
+      if (m20 == 0.f) s->ph2[v] = s->ph[v] + (uint32_t)(int32_t)(s->pw[v] * 4294967000.f);
       s->pw[v] += dpw;
       inc2 = inc + (uint32_t)(int32_t)(dpw * inv * 4294967296.f);
       if (s->stage == 1 && lv0 == 0.f) s->ph2[v] = s->ph[v] + (uint32_t)(int32_t)(s->pw[v] * 4294967000.f);
     } else {
-      w2 = w * (1.f + 5.8e-4f * (S->cents * (v & 1 ? -1.f : 1.f) * (s->bass ? .5f : 1.f) + 1.4f * dr2));
+      w2 = w * (1.f + 5.8e-4f * (S->cents * (v & 1 ? -1.f : 1.f) * (s->bass ? .4f : 1.f) + 1.4f * dr2));
       inc2 = (uint32_t)(w2 * 4294967296.f);
     }
-    hi = f > 720.f;                                /* high notes: the waves with fewer harmonics */
+    hi = w > .01f;                                 /* 480 Hz: the waves with fewer harmonics */
     for (k = 0; k < 2; k++) {
-      const float p = (k ? posb : pos) * (float)(CW_NF - 1);
-      int f0 = (int)p;
-      int32_t fr, dfr;
-      const float g = (k ? S->mix2 : 1.f) * 65536.f;
-      const uint32_t phs = k ? s->ph2[v] : s->ph[v];
-      uint32_t ph = phs;
-      if (f0 > CW_NF - 2) f0 = CW_NF - 2;
+      float p = k ? pos + S->pos2 : pos;
+      int f0;
+      int32_t fr, dfr = (int32_t)(r * inv * 65536.f), A, D;
+      const float g0 = (k ? m20 : 1.f) * 65536.f, gg = (k ? m21 : 1.f) * 65536.f;
+      uint32_t ph = k ? s->ph2[v] : s->ph[v];
+      if (p > (float)(CW_NW - 1)) p = (float)(CW_NW - 1), dfr = dfr > 0 ? 0 : dfr;
+      f0 = (int)p;
+      if (f0 > CW_NW - 2) f0 = CW_NW - 2;
       fr = (int32_t)((p - (float)f0) * 65536.f);
-      dfr = (int32_t)(r * (float)(CW_NF - 1) * inv * 65536.f);
-      if (p + r * 5.f > 5.f || p + r * 5.f < 0.f) dfr = 0;
-      {
-        const int32_t A = (int32_t)(am0 * g), D = (int32_t)((am1 - am0) * g * inv);
-        if (hi) cw_osc(acc, cw_mip1[s->snd * CW_NF + f0], cw_mip1[s->snd * CW_NF + f0 + 1], 17, &ph, k ? inc2 : inc, fr, dfr, A, D);
-        else cw_osc(acc, cw_mip0[s->snd * CW_NF + f0], cw_mip0[s->snd * CW_NF + f0 + 1], 16, &ph, k ? inc2 : inc, fr, dfr, A, D);
-      }
+      A = (int32_t)(am0 * g0); D = (int32_t)((am1 * gg - am0 * g0) * inv);
+      if (hi) cw_osc(acc, cw_mip1[f0], cw_mip1[f0 + 1], 25, &ph, k ? inc2 : inc, fr, dfr, A, D);
+      else cw_osc(acc, cw_mip0[f0], cw_mip0[f0 + 1], 24, &ph, k ? inc2 : inc, fr, dfr, A, D);
       if (k) s->ph2[v] = ph; else s->ph[v] = ph;
     }
   }
 
   /* the filter: knob B's place, the envelope, the wave knob, a slow breath, and the pitch */
   {
-    float key = (float)(s->note - 60) * (1.f / 12.f) * (s->bass ? 1.f : .6f);
+    /* (it follows the note up to E4 and then turns back a little: high chords stay as dark as low ones) */
+    const float n60 = (float)(s->note - 60) * (1.f / 12.f);
+    const float key = s->bass ? n60 : n60 < .33f ? .6f * n60 : .2f - .55f * (n60 - .33f), kw = c->wave_s - .35f;
     float base = b < .5f ? cw_lerp(-.3f, .3f, b * 2.f) : cw_lerp(.3f, 2.1f, (b - .5f) * 2.f);
     float amt = b < .5f ? cw_lerp(1.7f, 3.3f, b * 2.f) : cw_lerp(3.3f, 2.2f, (b - .5f) * 2.f);
-    if (s->bass) { base -= .5f; amt *= .8f; key -= .0f; }
-    fc = 8.35f + key + base + S->cut + (c->wave_s - .35f) * (c->wave_s < .35f ? 1.6f : 2.6f) + amt * S->env * s->fe + .28f * s->bright * mot +
-         .22f * mot * cw_wave(c->lfo[9]) + .15f * mot * c->walk;
-    fmax = 13.5f;                                  /* 11.6 kHz */
-    if (fc > fmax) fc = fmax;
+    if (s->bass) { base -= .5f; amt *= .8f; }
+    fc = 8.5f + key + base + S->cut + kw * (fam < 0 ? 1.1f : kw < 0.f ? 1.6f : 2.4f) + amt * S->env * s->fe +
+         .28f * s->bright * mot + .22f * mot * cw_wave(c->lfo[9]) + .15f * mot * c->walk;
+    if (fc > 13.4f) fc = 13.4f;                    /* 10.8 kHz */
     if (fc < 5.5f) fc = 5.5f;
     fc = cw_exp2(fc) * (3.14159265f / 48000.f);
     g1 = fc * (1.f + fc * fc * (.33333f + fc * fc * (.13333f + fc * fc * .054f)));
@@ -440,26 +493,32 @@ static void cw_set_render(cw_t *c, cw_set_t *s, float *out) {
     const float e = 1.f / (1.f + g * (g + k2)), e2 = g * e, e3 = g * e2;
     const float bp = S->bp * k1 * (s->bass ? 0.f : 1.6f), lp = 1.f - S->bp * (s->bass ? 0.f : 1.f);
     const float ns = S->noise * (.4f + .6f * s->fe) * (1.f / 2147483648.f);
-    const float su = (s->bass ? 1.9f : cw_subc[s->snd]) * S->sub * c->sub_t * (1.f + c->sub_p) * .55f;
-    const float dsu = (su - s->sub) * inv;
     /* a pluck is short and a pad soft: a little more of both */
     const float eb = b < .45f ? 1.f + (.45f - b) * .95f : b < .72f ? 1.f - (b - .45f) * .7f : .81f + (b - .72f) * 1.6f;
-    const float mk = cw_lerp(S->g0, S->g1, c->wave_s) * eb;
-    float lv, dl, sb = s->sub;
+    const int li = pos >= (float)(CW_NW - 1) ? CW_NW - 2 : (int)pos;
+    const float mk = cw_lerp(cw_lvl[li], cw_lvl[li + 1], pos - (float)li) * eb * S->drive;
+    float lv, dl;
+    float z0 = s->z[0], z1 = s->z[1], z2 = s->z[2], z3 = s->z[3];
+    uint32_t rn = c->rnd;
     if (s->mk == 0.f) s->mk = mk;
     lv = lv0 * s->mk;
     s->mk += (mk * s->back - s->mk) * .1f;
     dl = (lv1 * s->mk - lv) * inv;
-    float z0 = s->z[0], z1 = s->z[1], z2 = s->z[2], z3 = s->z[3];
-    /* the sub: a rounded square an octave down (a bass: at its own pitch, under it the ear needs nothing more) */
-    const uint32_t sinc = (uint32_t)(s->w[0] * (s->bass ? 1.f : .5f) * 4294967296.f);
-    uint32_t sp = s->sph, rn = c->rnd;
+    if (s->bass) {                                 /* the clean sine under a bass, in step with its own fundamental */
+      const uint32_t sinc = (uint32_t)(s->w[0] * 4294967296.f);
+      uint32_t sp = s->ph[0] - sinc * CW_CHUNK;
+      for (i = 0; i < CW_CHUNK; i++) {
+        float q = (float)(int32_t)sp * (1.f / 2147483648.f);
+        q = 4.f * q * (1.f - (q < 0.f ? -q : q));  /* two parabolas, then the bend that makes them a sine to -60 dB */
+        q = q * (.775f + .225f * (q < 0.f ? -q : q));
+        acc[i] += (int32_t)(q * (.42f * 131072.f));
+        sp += sinc;
+      }
+    }
     for (i = 0; i < CW_CHUNK; i++) {
-      float x, v3, v1, v2, y, q = (float)(int32_t)sp * (1.f / 2147483648.f);
-      q = 4.f * q * (1.f - (q < 0.f ? -q : q));    /* a parabola sine */
+      float x, v3, v1, v2, y;
       rn = rn * 1664525u + 1013904223u;
-      x = (float)acc[i] * (1.f / 32768.f) + (float)(int32_t)rn * ns + q * (1.5f - .5f * q * q) * sb;
-      sb += dsu; sp += sinc;
+      x = (float)acc[i] * (1.f / 131072.f) + (float)(int32_t)rn * ns;
       v3 = x - z1; v1 = a * z0 + a2 * v3; v2 = z1 + a2 * z0 + a3 * v3;
       z0 = 2.f * v1 - z0; z1 = 2.f * v2 - z1;
       y = lp * v2 + bp * v1;
@@ -469,37 +528,73 @@ static void cw_set_render(cw_t *c, cw_set_t *s, float *out) {
       lv += dl;
     }
     s->z[0] = z0; s->z[1] = z1; s->z[2] = z2; s->z[3] = z3;
-    s->sph = sp; s->sub = su; c->rnd = rn;
+    c->rnd = rn;
   }
+}
+
+/* one stage of the mix EQ, a chunk: a two-pole filter at g = tan(pi f / fs), damping k. y = x + ml low + mb band */
+static __attribute__((noinline))
+void cw_eq(float *restrict x, float *restrict z, float g, float k, float mx, float mb, float ml) {
+  const float a = 1.f / (1.f + g * (g + k)), a2 = g * a, a3 = g * a2;
+  float z0 = z[0], z1 = z[1];
+  int i;
+  for (i = 0; i < CW_CHUNK; i++) {
+    const float in = x[i], v3 = in - z1, v1 = a * z0 + a2 * v3, v2 = z1 + a2 * z0 + a3 * v3;
+    z0 = 2.f * v1 - z0; z1 = 2.f * v2 - z1;
+    x[i] = mx * in + mb * v1 + ml * v2;
+  }
+  z[0] = z0; z[1] = z1;
 }
 
 static void cw_chunk(cw_t *c) {
   /* the slow movers: cycles a second, none a multiple of another, so a set never comes back to the same place */
   static const float rate[10] = {.31f, .23f, .37f, .29f, .41f, .33f, .47f, .38f, .021f, .013f};
-  const cw_sound_t *S = &cw_sounds[c->s[c->cur].snd];
+  cw_sound_t SS;
+  const cw_sound_t *const S = &SS;
   const float dt = (float)CW_CHUNK / 48000.f, inv = 1.f / (float)CW_CHUNK;
-  static float dry[CW_CHUNK];
+  const int fam = cw_family(c);
+  static float dry[CW_CHUNK], low[CW_CHUNK];
   float ch, d1[2], dd[2], hp = c->hp;
   uint32_t di = c->di;
-  int i;
+  int i, bass = 0;
 
   if (c->pend && !--c->pend) c->envk = (float)c->pend_v * (1.f / 1023.f);
-  if (c->undo_n) c->undo_n--;
   if (c->late < 1000) c->late++;
   for (i = 0; i < 10; i++) {
-    float r = rate[i];
-    if (i >= 4 && i < 8 && S->pwr > 0.f) r *= S->pwr * 2.4f;
-    c->lfo[i] += r * dt;
+    c->lfo[i] += rate[i] * dt;
     if (c->lfo[i] >= 1.f) c->lfo[i] -= 1.f;
   }
   if ((c->walk_to - c->walk) * (c->walk_to - c->walk) < .0025f) c->walk_to = cw_rand(c);
   c->walk += (c->walk_to - c->walk) * (dt / 9.f);  /* a random walk, some 20 s a leg */
-  c->wave_s += (c->wave - c->wave_s) * .06f;
-  c->env_s += (c->envk - c->env_s) * .06f;
+  c->wave_s += (c->wave - c->wave_s) * .045f;      /* the knobs glide: 15 ms */
+  c->env_s += (c->envk - c->env_s) * .045f;
+  {                                                /* where on the row, 24 waves in 80 ms at the fastest */
+    float d = (fam < 0 ? c->wave_s * (float)(CW_NW - 1) : (float)(fam * CW_NF) + c->wave_s * (float)(CW_NF - 1)) - c->x_s;
+    c->x_s += d > .2f ? .2f : d < -.2f ? -.2f : d;
+    cw_at(c->x_s, &SS);
+  }
 
-  for (i = 0; i < CW_CHUNK; i++) dry[i] = 0.f;
+  for (i = 0; i < CW_CHUNK; i++) dry[i] = low[i] = 0.f;
   for (i = 0; i < 2; i++)
-    if (c->s[i].stage) cw_set_render(c, &c->s[i], dry);
+    if (c->s[i].stage) {
+      bass |= c->s[i].bass;
+      cw_set_render(c, &c->s[i], c->s[i].bass ? low : dry);
+    }
+
+  /* the mix EQ. Chords leave everything under 160 Hz to the kick and the bass and step back round 320 Hz; a bass
+   * passes both. Then all of it: less at 3.7 kHz, where it hurts, and dark above 9 kHz */
+  c->eq_s += (c->eq_p - c->eq_s) * .02f;
+  {
+    const float q = 1.f + c->eq_s, on = q < 1.f ? q : 1.f, more = q > 1.f ? q - 1.f : 0.f;
+    const float gh = .00262f + on * .00785f + more * .00393f;       /* 40, 160, 220 Hz */
+    const float gl = .99f - on * .3218f - more * .2118f;            /* 14 k, 9 k, 6.5 kHz */
+    cw_eq(dry, c->q[0], gh, .7654f, 1.f, -.7654f, -1.f);
+    cw_eq(dry, c->q[1], gh, 1.8478f, 1.f, -1.8478f, -1.f);
+    cw_eq(dry, c->q[2], .020947f, 1.5f, 1.f, -.292f * 1.5f * (on + .7f * more), 0.f);
+    if (bass) for (i = 0; i < CW_CHUNK; i++) dry[i] += low[i];
+    cw_eq(dry, c->q[3], .24704f, 1.1f, 1.f, -.206f * 1.1f * (on + .8f * more), 0.f);
+    cw_eq(dry, c->q[4], gl, 1.35f, 0.f, 0.f, 1.f);
+  }
 
   /* the ensemble: two delays swaying against each other; the lows stay out of it, so they stay solid */
   ch = cw_clip01(S->chorus * (1.f + c->chorus_p)) * .72f;
@@ -513,8 +608,12 @@ static void cw_chunk(cw_t *c) {
     c->cd[i] = d1[i] + dd[i] * (float)CW_CHUNK;
   }
   {
-    const float dch = (ch - c->ch_now) * .02f * inv, drv = S->drive * .92f;
-    float cn = c->ch_now;
+    const float dch = (ch - c->ch_now) * .02f * inv;
+    float cn = c->ch_now, dk = c->dk, ddk;
+    /* the duck: down in 3 ms, held 35, back in some 150 */
+    if (c->dk_n) c->dk_n--, c->dk += (c->dk_g - c->dk) * .22f;
+    else c->dk += (1.f - c->dk) * .0095f;
+    ddk = (c->dk - dk) * inv;
     for (i = 0; i < CW_CHUNK; i++) {
       float x = dry[i], h, w = 0.f, y;
       int k;
@@ -530,7 +629,8 @@ static void cw_chunk(cw_t *c) {
       y = x * (1.f - .22f * cn) + w * (1.f / (16384.f * 256.f)) * cn;
       cn += dch;
       di++;
-      c->out[i] = cw_soft(y * drv) * .94f;
+      c->out[i] = cw_soft(y) * dk * .94f;          /* the safety clip: soft, and only the loudest moments reach it */
+      dk += ddk;
     }
     c->ch_now = cn;
   }

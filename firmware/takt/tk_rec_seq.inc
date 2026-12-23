@@ -70,6 +70,8 @@ static void rc_live_drum(uint32_t v, uint32_t t, uint32_t vel, uint32_t open)
     if ((sq.k.mutes >> v) & 1u)
         return;
     sq_push(t, EV_MSG, 0x90u | ((sq.k.dch - 1u) & 15u), open ? TK_NOTE_OPEN[v] : TK_NOTE[v], vel);
+    if (v == V_KICK)
+        sq_nts_kick(t);
     if (v == V_KICK && sq_sc_on())
         sq_push(t, EV_MSG, 0x90u | ((sq.sc_ch - 1u) & 15u), 36u, vel);
     sq.flash |= (uint8_t)(1u << v);

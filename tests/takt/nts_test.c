@@ -31,6 +31,7 @@ static uint32_t alt = 255u, alt_wrong, cc_gap_max, last_cc_ds;
 static uint32_t types[CW_NCH];
 static int32_t oct_want;
 /* the oscillator itself, told what the line carries */
+static uint32_t n_kick, n_duck, duck_late, kick_t;
 static cw_t osc;
 static uint32_t osc_t, want_n, want_ty, want_t, n_lead, n_bass, n_single, n_knob, n_snd[8], min_gap = ~0u, last55;
 static float osc_buf[CW_CHUNK];
@@ -45,7 +46,7 @@ static void osc_to(uint32_t t)
                 alt_wrong += osc.s[osc.cur].chord != (int)want_ty;
                 types[osc.s[osc.cur].chord]++;
             }
-            n_snd[osc.sound]++;
+            n_snd[osc.sound < 0 ? (uint32_t)((osc.scene + 1.5f) * 2.f + .5f) : 7u]++;
             want_n = 0;
         }
     }
@@ -64,6 +65,8 @@ static void scan(uint32_t ch)
                 if (((ev_p[j] >> 8) & 0xFFu) == st && (ev_p[j] >> 24))
                     a_chords++;
         }
+        if (ty == 0x90u && d2 && c == 9u && d1 == TK_NOTE[V_KICK])
+            n_kick++, kick_t = ev_t[i];
         if (c != ch)
             continue;
         if (ty == 0xB0u) {
@@ -73,7 +76,14 @@ static void scan(uint32_t ch)
                 if (n_cc > 1u && ev_t[i] - last55 < min_gap)
                     min_gap = ev_t[i] - last55;
                 last55 = ev_t[i];
+                osc.dk_n = 0;
                 cw_alt(&osc, (d2 << 3) | (d2 >> 4));
+                if (osc.dk_n) {                     /* a kick heard: whose, and how long after it */
+                    uint32_t late = ev_t[i] - kick_t;
+                    n_duck++;
+                    if (late > duck_late)
+                        duck_late = late;
+                }
             } else if (d1 == 54u)
                 n_cc_bad++;                         /* the WAVE knob is the player's */
             else if (d1 == 43u) {                   /* NTS-1 MOVES: CUTOFF, a step at a time */
@@ -120,7 +130,7 @@ static void scan(uint32_t ch)
 static void reset_counts(void)
 {
     uint32_t k;
-    n_knob = n_bass = n_single = want_n = 0, min_gap = ~0u;
+    n_kick = n_duck = duck_late = 0, n_knob = n_bass = n_single = want_n = 0, min_gap = ~0u;
     for (k = 0; k < 8u; k++)
         n_snd[k] = 0;
     n_on = n_cc = n_cc_bad = n_cc_late = n_overlap = n_other = root_off_ok = root_off_n = a_chords = 0;
@@ -351,10 +361,10 @@ int main(void)
             CHECK(g >= 128u && b0 > 20u, "ALONE %s: enough to carry a set (%u notes, %u bass)", TK_STYLE_NAME[k], g, b0);
             CHECK(wr <= g / 200u && kn == 0u && ov == 0u, "ALONE %s: %u wrong chords, knob %u, overlaps %u", TK_STYLE_NAME[k], wr, kn, ov);
         }
-        printf("sounds on AUTO:");
+        printf("MORPH, darker to brighter:");
         for (i = 0; i < 8u; i++) {
-            printf(" %s %u", TK_SND_NAME[i + 1u], tot[i]);
-            CHECK(tot[i] > 0u, "AUTO plays every sound");
+            printf(" %u", tot[i]);
+            CHECK((tot[i] > 0u) == (i < 7u), "MORPH: every track its own place round the knob");
         }
         printf("\n");
         sq.nts_alone = 0, sq.nts_snd = 6;
@@ -362,8 +372,37 @@ int main(void)
         play_bars(8, 2);
         for (i = 0; i < 8u; i++)
             sn += n_snd[i];
-        CHECK(osc.sound == 5, "NTS-1 SOUND VOX arrives (%d)", osc.sound);
+        CHECK(osc.sound == 5, "NTS-1 SOUND WAVE arrives (%d)", osc.sound);
         sq.nts_snd = 0;
+    }
+
+    /* 5c. NTS-1 SIDECHAIN: every kick the DRM1 plays, and only those, 6 ms after it */
+    {
+        static const float DB[4] = {3.5f, 0.f, 6.f, 10.f};
+        uint32_t a = 0, b = 0, late = 0;
+        CHECK(sq.nts_sc == 0u, "LIGHT by default");
+        for (k = 0; k < TK_NSTYLE; k++) {
+            reset_counts();
+            ui_style(k);
+            play_bars(16, 2);
+            a += n_kick, b += n_duck, late = duck_late > late ? duck_late : late;
+        }
+        printf("sidechain: %u kicks, %u heard by the NTS-1, at most %.1f ms after the kick\n", a, b, late / 256. / 44.1);
+        CHECK(b <= a && b + a / 50u >= a && late <= 256u * 44u * 8u, "the duck follows the kick (%u of %u, %.1f ms)", b, a, late / 256. / 44.1);
+        for (k = 0; k < 4u; k++) {
+            sq.nts_sc = (uint8_t)k;
+            sq.nts_c[2] = 255;
+            reset_counts();
+            play_bars(8, 2);
+            CHECK(osc.duck_db == DB[k] && (n_duck == 0u) == (k == 1u), "depth %u: %.1f dB, %u ducks", k, osc.duck_db, n_duck);
+        }
+        sq.nts_sc = 0;
+        sq.k.mutes |= 1u << V_KICK;
+        play_bars(1, 2);
+        reset_counts();
+        play_bars(8, 2);
+        CHECK(n_duck == 0u && n_kick == 0u, "a muted kick ducks nothing (%u)", n_duck);
+        sq.k.mutes &= ~(1u << V_KICK);
     }
 
     /* 6. STOP leaves nothing on */
@@ -444,14 +483,14 @@ int main(void)
 
     /* 10. SAVE keeps it */
     ui_nts_set(5, -2);
-    sq.nts_alone = 1, sq.nts_snd = 8;
+    sq.nts_alone = 1, sq.nts_snd = 8, sq.nts_sc = 3;
     CHECK(ui_save() == 0, "save");
-    sq.nts_alone = 0, sq.nts_snd = 0;
+    sq.nts_alone = 0, sq.nts_snd = 0, sq.nts_sc = 0;
     ui_nts_set(0, 0);
     CHECK(ui_load() == 0 && ui_nts_ch() == 5u && ui_nts_oct() == -2, "NTS-1 CH 5, octave -2 kept through SAVE (%u %d)",
           ui_nts_ch(), (int)ui_nts_oct());
-    CHECK(sq.nts_alone == 1u && sq.nts_snd == 8u, "PART and SOUND kept");
-    sq.nts_alone = 0, sq.nts_snd = 0;
+    CHECK(sq.nts_alone == 1u && sq.nts_snd == 8u && sq.nts_sc == 3u, "PART, SOUND and SIDECHAIN kept");
+    sq.nts_alone = 0, sq.nts_snd = 0, sq.nts_sc = 0;
     ui_nts_set(0, 0);
     ui_save();
 

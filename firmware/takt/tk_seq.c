@@ -43,10 +43,14 @@ typedef struct {
     volatile uint8_t nts_last;                      /* the chord type of the last chord step */
     uint8_t nts_cc;                                 /* the chord type the NTS-1 was last sent (255 none since PLAY) */
     uint32_t nts_cc_ds;                             /* the drum step the last code was sent at */
-    volatile uint8_t nts_snd;                       /* NTS-1 SOUND: 0 AUTO, else CHORDWAVE's sound + 1 */
+    volatile uint8_t nts_snd;                       /* NTS-1 SOUND: 0 MORPH, else CHORDWAVE's family + 1 */
+    volatile uint8_t nts_sc;                        /* NTS-1 SIDECHAIN: 0 LIGHT, 1 OFF, 2 MID, 3 DEEP */
+    uint8_t nts_kq;                                 /* a kick at nts_kt still to be told to the NTS-1 */
+    uint32_t nts_kt;
+    uint32_t nts_c_free;                            /* CC 55 carries one code at a time: when the last one is through */
     volatile uint8_t nts_alone;                     /* NTS-1 PART: 1 = the drums and the NTS-1 play alone: it plays
                                                      * both synths' lines, chords, single notes and bass */
-    uint8_t nts_c[3];                               /* the sound, voicing and sub last sent (255 none since PLAY) */
+    uint8_t nts_c[3];                               /* the sound, voicing and duck last sent (255 none since PLAY) */
     uint8_t nts_thin;                               /* no chord of SYN A's line sounds now: the NTS-1 (with the Nyx) lays one
                                                      * under it every two bars */
     uint32_t nts_bar2;                              /* the two bars it last did */
@@ -321,6 +325,8 @@ static void sq_drum(uint32_t v, uint32_t t, uint32_t vel, uint32_t open, uint32_
         sq.kick_tick = sq.tick + 1u;
     t += sq_late_q8(v);
     sq_push(t, EV_MSG, 0x90u | ch, note, vel);
+    if (v == V_KICK)
+        sq.nts_kq = 1, sq.nts_kt = t;               /* NTS-1 SIDECHAIN: after this step's notes (sq_nts_kick) */
     if (v == V_KICK && sq_sc_on())                  /* T-8 SIDECHAIN: the same kick on the T-8's BD */
         sq_push(t, EV_MSG, 0x90u | ((sq.sc_ch - 1u) & 15u), 36u, vel);
     for (i = 1; i <= rat; i++)                      /* a ratchet: the step split evenly, each a little softer */
@@ -590,9 +596,9 @@ static void sq_nts_release(uint32_t t)
         }
     sq.nts_held = 0;
 }
-/* CHORDWAVE 2's code on CC 55, which is also its knob B: a hand cannot go from one end to the other between two
- * readings, so 0, 127, v is a chord and 127, 0, 4 v + 2 a command (0-7 the sound, 8-11 the voicing, 12-15 the sub), and
- * the knob stays yours. 6 ms apart, so the NTS-1 takes each for a change of its own. It may start with a note: the
+/* CHORDWAVE 3's codes on CC 55, which is also its knob B: a hand cannot go from one end to the other between two
+ * readings, so 0, 127, v is a chord and 127, 0, 4 v + 2 a command (0-7 one family, 8-11 the voicing, 16-22 the
+ * whole row of waves, a little darker or brighter, 24-31 how deep a kick ducks), and the knob stays yours. 6 ms apart, so the NTS-1 takes each for a change of its own. It may start with a note: the
  * oscillator still gives that note the chord */
 #define SQ_CODE_GAP (MO_FS * 6u / 1000u * 256u)
 static void sq_nts_code(uint32_t t, int cmd, uint32_t v)
@@ -600,6 +606,9 @@ static void sq_nts_code(uint32_t t, int cmd, uint32_t v)
     uint32_t st = 0xB0u | ((sq.nts_ch - 1u) & 15u);
     if (sq.nev + 3u > SQ_PQ - 16u)
         return;                                     /* (never in the way of a note) */
+    if (sq.nts_c_free - t < SQ_CODE_GAP * 8u)       /* (after the one still on its way) */
+        t = sq.nts_c_free;
+    sq.nts_c_free = t + SQ_CODE_GAP * 3u;
     sq_push(t, EV_MSG, st, 55u, cmd ? 127u : 0u);
     sq_push(t + SQ_CODE_GAP, EV_MSG, st, 55u, cmd ? 0u : 127u);
     sq_push(t + SQ_CODE_GAP * 2u, EV_MSG, st, 55u, cmd ? 4u * v + 2u : TK_CW_CC(v));
@@ -607,18 +616,31 @@ static void sq_nts_code(uint32_t t, int cmd, uint32_t v)
     if (!cmd)
         sq.nts_cc = (uint8_t)v;
 }
-/* the sound this track plays with */
+/* NTS-1 SIDECHAIN: a kick the DRM1 plays (never a muted, killed or stripped one) goes to the NTS-1 as 32, 95 at the
+ * same moment, and it ducks 6 ms later, under the kick's body. It never waits: a code on its way (a chord that
+ * could not be told ahead) wins */
+static void sq_nts_kick(uint32_t t)
+{
+    uint32_t st = 0xB0u | ((sq.nts_ch - 1u) & 15u);
+    if (!sq_nts_on() || sq.nts_sc == 1u || sq.nev + 2u > SQ_PQ - 16u || sq.nts_c_free - t - 1u < SQ_CODE_GAP * 8u)
+        return;
+    sq_push(t, EV_MSG, st, 55u, 32u);
+    sq_push(t + SQ_CODE_GAP, EV_MSG, st, 55u, 95u);
+    sq.nts_c_free = t + SQ_CODE_GAP * 2u;
+}
+/* where the NTS-1 plays: one family, or the whole row, each track a little darker or brighter than the last */
 static uint32_t sq_nts_sound(void)
 {
     uint32_t h = sq.rec ? (uint32_t)sq.pat.var ^ sq.pat.var >> 4 : sq.nts_h;
-    return sq.nts_snd ? (sq.nts_snd - 1u) % TK_NSND : TK_STYLE_SND[sq.pat.style % TK_NSTYLE][h & 3u];
+    return sq.nts_snd ? (sq.nts_snd - 1u) % TK_NSND : 16u + h % 7u;
 }
 /* after each 16th: the NTS-1 told what comes next, one code a 16th at most: the next chord's type, else the sound, how
- * wide the chords lie (another way every 32 bars) and how much sub (less with the T-8 there, more alone). All of it
+ * wide the chords lie (another way every 32 bars) and how deep a kick ducks. All of it
  * again every 8 bars, in case the NTS-1 was switched on later */
 static void sq_nts_feed(uint32_t t)
 {
     static const uint8_t VOI[4][4] = {{0, 1, 0, 2}, {1, 0, 1, 3}, {0, 2, 0, 1}, {0, 3, 1, 0}};
+    static const uint8_t DUCK[4] = {3, 0, 5, 7};    /* 3.5, 0, 6, 10 dB */
     uint32_t k, len, want[3];
     if (!sq_nts_on())
         return;
@@ -666,10 +688,10 @@ static void sq_nts_feed(uint32_t t)
     }
     want[0] = sq_nts_sound();
     want[1] = sq.rec ? 0u : VOI[(sq.nts_h >> 9) & 3u][(sq.ds / 512u) & 3u];
-    want[2] = sq.nts_alone ? 3u : sq.k.l[1].mute || sq_bass_out() ? 2u : 1u;
+    want[2] = 24u + DUCK[sq.nts_sc & 3u];
     for (k = 0; k < 3u; k++)
         if (want[k] != sq.nts_c[k]) {
-            sq_nts_code(t, 1, want[k] + (k == 0u ? 0u : k == 1u ? 8u : 12u));
+            sq_nts_code(t, 1, want[k] + (k == 1u ? 8u : 0u));
             sq.nts_c[k] = (uint8_t)want[k];
             return;
         }
@@ -1003,6 +1025,7 @@ static void sq_start(uint32_t now_q8)
     for (l = 0; l < SQ_NMV; l++)
         sq.ntsmv_v[l] = 255;
     sq.ten = sq.ten_t = 0;
+    sq.nts_c_free = sq.now_q8;
     sq.nts_cc = 255;                                /* the NTS-1 is told everything again */
     if (!sq.nts_h)
         sq_nts_track(&sq.pat, &sq.pat);
@@ -1413,6 +1436,9 @@ static void sq_block(uint32_t s0, uint32_t n)
         }
         if (is16) {
             sq_drive_fill(ds16, t16, tq);
+            if (sq.nts_kq)
+                sq_nts_kick(sq.nts_kt);
+            sq.nts_kq = 0;
             sq_nts_feed(t16 + tq * 2u);
         }
         sq.tick++;

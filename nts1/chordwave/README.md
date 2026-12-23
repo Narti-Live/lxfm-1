@@ -1,18 +1,26 @@
-# CHORDWAVE 2 for the Korg NTS-1 (mk1)
+# CHORDWAVE 3 for the Korg NTS-1 (mk1)
 
-A chord synth in one oscillator slot. One MIDI note in, a chord out: four notes of two oscillators each, their own
-envelope and 24 dB filter, a sub, a little noise, an ensemble chorus. A new chord does not cut the last one: it rings
-out on a second set of voices.
+A chord synth in one oscillator slot, mixed for a club. One MIDI note in, a chord out: four notes of two oscillators
+each, their own envelope and 24 dB filter, a mix EQ, an ensemble chorus, a duck on the kick. A new chord lets the last
+one ring out on a second set of voices.
 
-- **Knob A, WAVE**: through the sound's six waves, dark to bright.
-- **Knob B, ENVELOPE**: left a short dark pluck, middle the dub stab, right a slow pad (attack, decay, release, filter).
-- **Menu** (hold OSC, TYPE picks, B sets; the display counts from 1, so 1 = AUTO): Sound (2 DUB, 3 POLY, 4 BRASS,
-  5 STRING, 6 WAVE, 7 VOX, 8 GLASS, 9 METAL), Chord, Voicing, Chorus, Sub, Motion.
+- **Knob A, WAVE**: one trip through 24 waves in eight families: GLASS, DUB, POLY, STRING, VOX, WAVE, BRASS, METAL.
+  Detune, pulse, filter, chorus and noise morph with the wave.
+- **Knob B, ENVELOPE**: left a short dark pluck, middle the dub stab, right a slow pad.
+- **Menu** (hold OSC, TYPE picks, B sets; the first three count from 1, so 1 = AUTO): Sound (AUTO = the whole row, or one
+  family), Chord, Voicing, Chorus, Mix EQ (-100 off, 0 as designed, 100 stronger), Motion.
 - Set the NTS-1's **EG type to OPEN**: the oscillator has its own envelope.
-- A note under E2 (MIDI 40) is a bass: one note with its sub.
+- A note under E2 (MIDI 40) is a bass: one note on a clean sine, past the low cut.
 
-Chords and sounds from a sequencer, on CC 55, 5-8 ms between the values, so the knob stays free:
-`0, 127, c` = chord (c: see cw_cc in chordwave_core.h); `127, 0, 4n+2` = n 0-7 the sound, 8-11 the voicing, 12-15 the sub.
+How it stays clean on a big system: every harmonic of every wave starts at zero phase, the fundamental is the same in all
+of them, no DC, no harmonic over a line falling 4 dB an octave, 16 bit, a four-point interpolator (least squares), waves
+with fewer harmonics over 480 Hz and nothing over 1150 Hz. Mix EQ: 160 Hz low cut 24 dB, -3 dB wide at 320 Hz, -2 dB at
+3.7 kHz, 9 kHz low-pass. A soft clip at the end.
+
+From a sequencer, on CC 55, 5-8 ms between the values, so the knob stays free:
+`0, 127, c` = chord (cw_cc in chordwave_core.h); `127, 0, 4n+2` = n 0-7 one family, 8-11 the voicing, 16-22 the whole row
+(19 the middle, less darker, more brighter), 24-31 how deep a kick ducks (0, 1.5, 2.5, 3.5, 4.5, 6, 8, 10 dB);
+`32, 95` = a kick, now.
 
 Build with Korg's logue SDK (with its CMSIS submodule) and arm-none-eabi-gcc: copy ld/ and tpl/ from
 platform/nutekt-digital/dummy-osc next to these files, then
@@ -20,6 +28,6 @@ platform/nutekt-digital/dummy-osc next to these files, then
     python3 gen_tables.py                 # writes chordwave_tables.h (original tables, from formulas)
     make LOGUE_SDK=/path/to/logue-sdk GCC_BIN_PATH=/usr/bin clean all install
 
-Code, tables and RAM take about 30 of the 32 KB. Host test (no SDK needed):
+Code, tables and RAM take nearly all of the 32 KB. Host test (no SDK needed):
 
     gcc -O2 -Wall -I. -o cw_test tests/cw_test.c -lm && ./cw_test

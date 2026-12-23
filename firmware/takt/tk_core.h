@@ -164,17 +164,10 @@ static const char *const TK_CW_NAME[CW_NCH] = {"ROOT", "FIFTH", "MINOR", "MAJOR"
 static const uint8_t TK_CW_CCS[CW_NCH] = {5, 16, 26, 37, 48, 58, 69, 80, 90, 101, 112, 122, 20, 105, 73, 30, 62, 94, 84,
                                           116, 126};
 #define TK_CW_CC(i) ((uint32_t)TK_CW_CCS[(i) % CW_NCH])
-/* CHORDWAVE 2's sounds, and the four each genre lives in (NTS-1 SOUND on AUTO: a new track, another of them) */
+/* CHORDWAVE 3's families, in the order its WAVE knob meets them. 0 MORPH: the knob goes through them all */
 #define TK_NSND 8u
-enum { SND_DUB, SND_POLY, SND_BRASS, SND_STRING, SND_WAVE, SND_VOX, SND_GLASS, SND_METAL };
-static const char *const TK_SND_NAME[TK_NSND + 1u] = {"AUTO", "DUB", "POLY", "BRASS", "STRING", "WAVE", "VOX", "GLASS",
+static const char *const TK_SND_NAME[TK_NSND + 1u] = {"MORPH", "GLASS", "DUB", "POLY", "STRING", "VOX", "WAVE", "BRASS",
                                                       "METAL"};
-static const uint8_t TK_STYLE_SND[TK_NSTYLE][4] = {
-    {SND_WAVE, SND_METAL, SND_VOX, SND_DUB}, {SND_METAL, SND_BRASS, SND_WAVE, SND_DUB},
-    {SND_DUB, SND_POLY, SND_STRING, SND_VOX}, {SND_GLASS, SND_WAVE, SND_DUB, SND_METAL},
-    {SND_WAVE, SND_POLY, SND_METAL, SND_STRING}, {SND_POLY, SND_GLASS, SND_BRASS, SND_DUB},
-    {SND_STRING, SND_VOX, SND_WAVE, SND_POLY}, {SND_DUB, SND_BRASS, SND_METAL, SND_GLASS},
-    {SND_POLY, SND_STRING, SND_GLASS, SND_VOX}, {SND_GLASS, SND_VOX, SND_STRING, SND_DUB}};
 /* SWING AUTO: each genre's own (50 straight): dub's groove is in the delays, house shuffles, breaks lean a little */
 static const uint8_t TK_STYLE_SWING[TK_NSTYLE] = {50, 52, 50, 58, 50, 60, 56, 56, 58, 60};
 /* the tempo each genre lives at (shown when it is chosen; PRESETS sets it) */
