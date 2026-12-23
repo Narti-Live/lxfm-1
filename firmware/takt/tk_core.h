@@ -148,19 +148,33 @@ static const uint8_t *tk_cell_of(const tk_pat_t *p)
 }
 static const char *const TK_LANE_NAME[TK_NL] = {"SYN A", "SYN B"};
 /* NTS-1 CHORDS: the chord types of the NTS-1 oscillator CHORDWAVE (nts1/chordwave/chordwave_core.h, the same order;
- * tests/takt/synth_test.c checks they match). TAKT sends the type as CC 55 (the NTS-1's ALT knob), then the root. */
+ * tests/takt/nts_test.c checks they match). TAKT sends the type ahead of the note, as a code on CC 55 (sq_nts_code). */
 enum { CW_ROOT, CW_FIFTH, CW_MINOR, CW_MAJOR, CW_SUS2, CW_SUS4, CW_MIN7, CW_MAJ7, CW_DOM7, CW_M7B5, CW_MIN9, CW_DUB,
-       CW_FLAT2, CW_TRITONE, CW_FLAT9, CW_NCH };   /* (the last three: CHORDWAVE 1.1) */
+       CW_FLAT2, CW_TRITONE, CW_FLAT9,              /* (these three: CHORDWAVE 1.1; the rest: 2) */
+       CW_ADD9, CW_QUART, CW_SUS7, CW_MAJ9, CW_MIN11, CW_MIN6, CW_NCH };
 static const int8_t TK_CW_CHORDS[CW_NCH][4] = {
     {0, 99, 99, 99}, {0, 7, 12, 99}, {0, 3, 7, 12}, {0, 4, 7, 12}, {0, 2, 7, 12}, {0, 5, 7, 12},
     {0, 3, 7, 10}, {0, 4, 7, 11}, {0, 4, 7, 10}, {0, 3, 6, 10}, {0, 3, 10, 14}, {0, 7, 10, 15},
-    {0, 7, 13, 99}, {0, 6, 12, 99}, {0, 10, 13, 99}};
+    {0, 7, 13, 99}, {0, 6, 12, 99}, {0, 10, 13, 99},
+    {0, 3, 7, 14}, {0, 5, 10, 15}, {0, 5, 10, 12}, {0, 4, 11, 14}, {0, 3, 10, 17}, {0, 7, 9, 15}};
 static const char *const TK_CW_NAME[CW_NCH] = {"ROOT", "FIFTH", "MINOR", "MAJOR", "SUS2", "SUS4", "MIN7", "MAJ7",
-                                               "DOM7", "M7B5", "MIN9", "DUB", "FLAT 2", "TRITONE", "FLAT 9"};
-/* the middle of the ALT knob's zone for chord i; the three dissonant ones sit at the edge of FIFTH, M7B5 and MIN7,
- * which is what CHORDWAVE 1.0 plays for them */
-#define TK_CW_CC(i) ((i) == CW_FLAT2 ? 20u : (i) == CW_TRITONE ? 105u : (i) == CW_FLAT9 ? 73u : \
-                     (((uint32_t)(i)) * 128u + 64u) / 12u)
+                                               "DOM7", "M7B5", "MIN9", "DUB", "FLAT 2", "TRITONE", "FLAT 9",
+                                               "ADD 9", "QUART", "SUS7", "MAJ9", "MIN11", "MIN6"};
+/* the last value of a chord's code: CHORDWAVE 1's own number for it (for the newer chords, a relative's) */
+static const uint8_t TK_CW_CCS[CW_NCH] = {5, 16, 26, 37, 48, 58, 69, 80, 90, 101, 112, 122, 20, 105, 73, 30, 62, 94, 84,
+                                          116, 126};
+#define TK_CW_CC(i) ((uint32_t)TK_CW_CCS[(i) % CW_NCH])
+/* CHORDWAVE 2's sounds, and the four each genre lives in (NTS-1 SOUND on AUTO: a new track, another of them) */
+#define TK_NSND 8u
+enum { SND_DUB, SND_POLY, SND_BRASS, SND_STRING, SND_WAVE, SND_VOX, SND_GLASS, SND_METAL };
+static const char *const TK_SND_NAME[TK_NSND + 1u] = {"AUTO", "DUB", "POLY", "BRASS", "STRING", "WAVE", "VOX", "GLASS",
+                                                      "METAL"};
+static const uint8_t TK_STYLE_SND[TK_NSTYLE][4] = {
+    {SND_WAVE, SND_METAL, SND_VOX, SND_DUB}, {SND_METAL, SND_BRASS, SND_WAVE, SND_DUB},
+    {SND_DUB, SND_POLY, SND_STRING, SND_VOX}, {SND_GLASS, SND_WAVE, SND_DUB, SND_METAL},
+    {SND_WAVE, SND_POLY, SND_METAL, SND_STRING}, {SND_POLY, SND_GLASS, SND_BRASS, SND_DUB},
+    {SND_STRING, SND_VOX, SND_WAVE, SND_POLY}, {SND_DUB, SND_BRASS, SND_METAL, SND_GLASS},
+    {SND_POLY, SND_STRING, SND_GLASS, SND_VOX}, {SND_GLASS, SND_VOX, SND_STRING, SND_DUB}};
 /* SWING AUTO: each genre's own (50 straight): dub's groove is in the delays, house shuffles, breaks lean a little */
 static const uint8_t TK_STYLE_SWING[TK_NSTYLE] = {50, 52, 50, 58, 50, 60, 56, 56, 58, 60};
 /* the tempo each genre lives at (shown when it is chosen; PRESETS sets it) */

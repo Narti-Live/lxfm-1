@@ -115,6 +115,7 @@ static void ui_commit(uint32_t when)
     plat_unlock(f);
     if (!sq.playing) {                              /* stopped: it is the pattern now */
         f = plat_lock();
+        sq_nts_track(&sq.pat, &ui.cur);
         sq.pat = ui.cur;
         sq.next_ready = 0;
         plat_unlock(f);
@@ -277,13 +278,16 @@ static uint8_t ui_flags(void)
     return (uint8_t)((sq.voices[0] < 2u ? 1u : 0u) | (sq.voices[1] >= 2u ? 2u : 0u) | (ui.nyxf ? 4u : 0u) |
                      (ui.acid ? 8u : 0u) | ((ui.hstop & 3u) << 4) | (ui.sguard ? 64u : 0u) | (ui.ntsmv ? 0u : 128u));
 }
-/* the second flags byte (0 = every default): bits 0-1 NTS-1 MOVES' depth (0 MID, 1 LOW, 2 HIGH), 2 SLOW EVOLVE off */
+/* the second flags byte (0 = every default): bits 0-1 NTS-1 MOVES' depth (0 MID, 1 LOW, 2 HIGH), 2 SLOW EVOLVE off,
+ * 3 NTS-1 ALONE, 4-7 NTS-1 SOUND (0 AUTO) */
 static void ui_syn_flags2(uint8_t f)
 {
     sq.ntsmv_depth = (uint8_t)((f & 3u) > 2u ? 0u : f & 3u);
     ui.slowev = (uint8_t)!((f >> 2) & 1u);
+    sq.nts_alone = (uint8_t)((f >> 3) & 1u);
+    sq.nts_snd = (uint8_t)((f >> 4) > TK_NSND ? 0u : f >> 4);
 }
-static uint8_t ui_flags2(void) { return (uint8_t)((sq.ntsmv_depth & 3u) | (ui.slowev ? 0u : 4u)); }
+static uint8_t ui_flags2(void) { return (uint8_t)((sq.ntsmv_depth & 3u) | (ui.slowev ? 0u : 4u) | (sq.nts_alone ? 8u : 0u) | (uint32_t)sq.nts_snd << 4); }
 static uint8_t ui_mode0;                            /* the mode the power-on page starts at: the one SAVE was pressed in */
 static void ui_save_stash(tk_knobs_t *k);
 static int ui_save(void)
@@ -785,7 +789,7 @@ static uint32_t ui_nyx_range(void) { return ui.gig.spare[0] ? ui.gig.spare[0] : 
 enum { G_MODE, G_RDEL, G_GIG, G_GLEN, G_GBPM0, G_GBPM1, G_GE0, G_GE1, G_GE2, G_GPEAK, G_GPHR, G_GDRUM, G_GSYN, G_GBRK, G_GBLEN, G_GBUILD,
        G_GFILL, G_GDROP, G_GEVO, G_GFOL, G_GEND, G_GHAND, G_GSTOP, G_GSTYLE,
        G_STYLE, G_ROOT, G_SCALE, G_SWING, G_DSTEPS, G_SLOWEV,
-       G_CR, G_CRSPAN, G_ACH, G_AOCT, G_AVOX, G_BCH, G_BOCT, G_BVOX, G_NTS, G_NTSOCT, G_T8SC,
+       G_CR, G_CRSPAN, G_ACH, G_AOCT, G_AVOX, G_BCH, G_BOCT, G_BVOX, G_NTS, G_NTSPT, G_NTSSND, G_NTSOCT, G_T8SC,
        G_NYXF, G_NYXR, G_ACID, G_NTSMV,
        G_DCH, G_OUT, G_CLOCK, G_POL, G_LEVEL, G_EDGE,
        G_TUNER, G_SC, G_TEST, G_LEARN, G_SLEARN, G_A4, G_SCREEN, G_N };
@@ -832,12 +836,14 @@ static const g_row_t G_ROW[G_N] = {
     {"SYN B OCTAVE", GS_SYN, "SYN B'S LOWEST", "ROOT NOTE"},
     {"SYN B NOTES", GS_SYN, "1: ONE NOTE (T-8)", "2: CHORDS (A 2-VOICE SYNTH)"},
     {"NTS-1 CHORDS", GS_SYN, "SYN A'S CHORDS AS FULL", "CHORDS ON THE NTS-1"},
+    {"NTS-1 PART", GS_SYN, "WITH NYX: ITS CHORDS", "ALONE: ONLY DRM1 + NTS-1"},
+    {"NTS-1 SOUND", GS_SYN, "CHORDWAVE 2. AUTO: A NEW", "TRACK, ANOTHER SOUND"},
     {"NTS-1 OCTAVE", GS_SYN, "THE NTS-1'S CHORDS, UP", "OR DOWN FROM SYN A"},
     {"T-8 SIDECHAIN", GS_SYN, "DRM1 KICK TO THE T-8'S BD", "(ITS RHYTHM CH, BD LEVEL 0)"},
     {"NYX FILTER", GS_MOVES, "PATCH NYX MOD TO CUT:", "TAKT MOVES ITS FILTER"},
     {"FILTER RANGE", GS_MOVES, "HOW FAR TAKT OPENS IT", "OVER YOUR CUTOFF KNOB"},
     {"ACID MOVES", GS_MOVES, "GIG: T-8 ACCENTS + SLIDES", "FOLLOW THE SET; RIDE CUTOFF"},
-    {"NTS-1 MOVES", GS_MOVES, "SHAPE, CUTOFF, DELAY AND", "REVERB DRIFT: HOW FAR"},
+    {"NTS-1 MOVES", GS_MOVES, "CUTOFF, DELAY AND REVERB", "DRIFT: HOW FAR"},
     {"DRUM CHANNEL", GS_MIDI, "MIDI CHANNEL OF", "THE DRM1 (10)"},
     {"MIDI OUT", GS_MIDI, "HEADPHONE JACK + USB,", "OR USB ONLY"},
     {"CLOCK OUT", GS_MIDI, "CLOCK ONLY: TEMPO, NO", "START (T-8 DELAY SYNC)"},
@@ -987,6 +993,8 @@ static void ui_glo_value(uint32_t row, char *b)
         if (!sq_sc_on())
             str_cpy(b + str_len(b), " TAKEN", 8);
         break;
+    case G_NTSPT: str_cpy(b, sq.nts_alone ? "ALONE" : "WITH NYX", 16); break;
+    case G_NTSSND: str_cpy(b, TK_SND_NAME[sq.nts_snd % (TK_NSND + 1u)], 16); break;
     case G_NTSOCT:
         if (ui_nts_oct() > 0)
             str_cpy(b, "+", 2), fmt_int(b + 1, ui_nts_oct());
@@ -1135,6 +1143,8 @@ static void ui_glo_change(uint32_t row, int32_t d)
         ui_nts_set((uint32_t)c, ui_nts_oct());
         break;
     }
+    case G_NTSPT: sq.nts_alone = ui_step8(sq.nts_alone, d, 0, 1); break;
+    case G_NTSSND: sq.nts_snd = ui_step8(sq.nts_snd, d, 0, TK_NSND); break;
     case G_NTSOCT: ui_nts_set(ui_nts_ch(), ui_clampi(ui_nts_oct() + d, -2, 2)); break;
     case G_T8SC: {                                  /* OFF, CH 1..16, skipping channels in use */
         int32_t was = sq.sc_ch, c = was;

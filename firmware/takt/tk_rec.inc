@@ -66,8 +66,8 @@ static tk_pat_t rc_tp TK_BIG;
 static rc_ext_t rc_tx TK_BIG;
 static const char *const RC_SYN_NAME[RC_NL] = {"NYX", "T-8", "NTS-1"};
 static const uint8_t RC_SYN_NEXT[RC_NL] = {RL_NTS, RL_NYX, RL_T8};      /* T-8, NYX, NTS-1 */
-static const uint8_t RC_CHORDS[11] = {RC_AUTO, CW_ROOT, CW_FIFTH, CW_MINOR, CW_MIN7, CW_SUS4, CW_MIN9, CW_DUB, CW_FLAT2,
-                                      CW_TRITONE, CW_FLAT9};
+static const uint8_t RC_CHORDS[15] = {RC_AUTO, CW_ROOT, CW_FIFTH, CW_MINOR, CW_MIN7, CW_SUS4, CW_MIN9, CW_DUB, CW_FLAT2,
+                                      CW_TRITONE, CW_FLAT9, CW_ADD9, CW_MIN11, CW_SUS7, CW_QUART};
 
 /* ---- the pattern in hand */
 static void rc_undo_push(void)

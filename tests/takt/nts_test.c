@@ -3,7 +3,9 @@
  *   - TAKT's chord table and CC numbers match the NTS-1 oscillator CHORDWAVE's
  *   - every chord TAKT picks is in key, in every scale, degree, hint and style
  *   - OFF by default: nothing on the NTS-1's channel
- *   - ON: each chord step = CC 55 (the chord) right before the root; one note at a time; every note ends
+ *   - ON: the real CHORDWAVE 2 hears the stream: at every note it has the chord TAKT means (told ahead, or within
+ *     30 ms of it), its sound, voicing and sub, and its knob B never moves; one note at a time; every note ends
+ *   - ALONE: chords, single notes and bass, for hours, in every genre
  *   - the octave setting; STOP leaves nothing hanging; the power-on sweep covers the NTS-1
  *   - the GLO row skips channels the other synths or the drums use; a taken channel sends nothing
  *   - SYNTH LEARN: NTS-1 gets only minor 7ths on its channel
@@ -11,7 +13,7 @@
  *   gcc -O1 -w -fno-builtin -I../../firmware/src -I../../firmware/takt -I../../build/gen -I../../web/takt \
  *       -o /tmp/nts_test nts_test.c && /tmp/nts_test */
 #include "../../web/takt/takt_sim.c"
-#define CW_W0(n, f) 0.f
+#define CW_W0(n, f) (.0001f * (float)((n) + 1))
 #include "../../nts1/chordwave/chordwave_core.h"
 int printf(const char *, ...);
 int fprintf(void *, const char *, ...);
@@ -28,6 +30,27 @@ static uint32_t n_on, n_cc, n_cc_bad, n_cc_late, n_overlap, n_other, sounding, r
 static uint32_t alt = 255u, alt_wrong, cc_gap_max, last_cc_ds;
 static uint32_t types[CW_NCH];
 static int32_t oct_want;
+/* the oscillator itself, told what the line carries */
+static cw_t osc;
+static uint32_t osc_t, want_n, want_ty, want_t, n_lead, n_bass, n_single, n_knob, n_snd[8], min_gap = ~0u, last55;
+static float osc_buf[CW_CHUNK];
+static void osc_to(uint32_t t)
+{
+    while ((int32_t)(t - osc_t) > 0) {
+        osc.s[0].stage = osc.s[1].stage = 0;          /* (its ears only: no sound to make) */
+        cw_render(&osc, osc.s[osc.cur].note, 0, 0.f, osc_buf, CW_CHUNK);
+        osc_t += CW_CHUNK * 256u * 441u / 480u;        /* (ev_t: 44.1 kHz samples, Q8) */
+        if (want_n && osc_t - want_t > 44u * 256u * 20u) {
+            if (!osc.s[osc.cur].bass) {
+                alt_wrong += osc.s[osc.cur].chord != (int)want_ty;
+                types[osc.s[osc.cur].chord]++;
+            }
+            n_snd[osc.sound]++;
+            want_n = 0;
+        }
+    }
+    n_knob += osc.envk != .5f;
+}
 static void scan(uint32_t ch)
 {
     uint32_t i, j;
@@ -44,23 +67,20 @@ static void scan(uint32_t ch)
         if (c != ch)
             continue;
         if (ty == 0xB0u) {
+            osc_to(ev_t[i]);
             if (d1 == 55u) {
-                uint32_t k, ok = 0;
                 n_cc++;
-                alt = d2;
-                if (sq.playing && sq.ds - last_cc_ds > cc_gap_max && last_cc_ds)
-                    cc_gap_max = sq.ds - last_cc_ds;
-                last_cc_ds = sq.ds;
-                for (k = 0; k < CW_NCH; k++)
-                    if (d2 == TK_CW_CC(k))
-                        ok = 1, types[k]++;
-                n_cc_bad += !ok;
-            } else if (d1 == 54u || d1 == 43u) {    /* NTS-1 MOVES: SHAPE, CUTOFF, a step at a time */
+                if (n_cc > 1u && ev_t[i] - last55 < min_gap)
+                    min_gap = ev_t[i] - last55;
+                last55 = ev_t[i];
+                cw_alt(&osc, (d2 << 3) | (d2 >> 4));
+            } else if (d1 == 54u)
+                n_cc_bad++;                         /* the WAVE knob is the player's */
+            else if (d1 == 43u) {                   /* NTS-1 MOVES: CUTOFF, a step at a time */
                 n_moves++;
-                if (d1 == 54u && last_sh < 128u && (d2 > last_sh + 1u || d2 + 1u < last_sh))
+                if (last_sh < 128u && (d2 > last_sh + 1u || d2 + 1u < last_sh))
                     n_jump++;
-                if (d1 == 54u)
-                    last_sh = d2;
+                last_sh = d2;
             } else if (d1 == 31u || d1 == 33u || d1 == 36u) {   /* the delay's feedback and mix, the reverb's mix */
                 n_fx++;
                 n_fxhigh += d2 > (d1 == 31u ? 84u : 60u);
@@ -71,17 +91,20 @@ static void scan(uint32_t ch)
             if (sounding)
                 n_overlap++;                         /* two notes at once on a mono synth */
             sounding = d1;
-            /* the NTS-1's ALT holds the chord TAKT means (sent now or before) */
-            if (alt != TK_CW_CC(sq.nts_last))
-                alt_wrong++;
+            osc_to(ev_t[i]);
+            if (want_n)                             /* (a note right after: judged now) */
+                alt_wrong += !osc.s[osc.cur].bass && osc.s[osc.cur].chord != (int)want_ty;
+            cw_note_on(&osc, (int)d1, 0);
+            want_n = d1, want_ty = d1 < CW_BASS_BELOW ? 0u : sq.slearn == 3u ? CW_MIN7 : sq.nts_last, want_t = ev_t[i];
+            n_bass += d1 < CW_BASS_BELOW, n_single += d1 >= CW_BASS_BELOW && sq.nts_last == CW_ROOT;
             /* the octave: SYN A's root at the same moment, moved by oct_want */
             for (j = 0; j < ev_n; j++)
                 if (ev_t[j] == ev_t[i] && ((ev_p[j] >> 8) & 0xFFu) == 0x90u && (ev_p[j] >> 24)) {
                     int32_t a = (int32_t)((ev_p[j] >> 16) & 0xFFu), want = a + 12 * oct_want;
-                    while (want < 12)
-                        want += 12;
-                    while (want > 115)
+                    while (want > 103)
                         want -= 12;
+                    while (want < 40)
+                        want += 12;
                     root_off_n++;
                     root_off_ok += (int32_t)d1 == want;
                     break;
@@ -97,6 +120,9 @@ static void scan(uint32_t ch)
 static void reset_counts(void)
 {
     uint32_t k;
+    n_knob = n_bass = n_single = want_n = 0, min_gap = ~0u;
+    for (k = 0; k < 8u; k++)
+        n_snd[k] = 0;
     n_on = n_cc = n_cc_bad = n_cc_late = n_overlap = n_other = root_off_ok = root_off_n = a_chords = 0;
     alt_wrong = cc_gap_max = last_cc_ds = 0;
     for (k = 0; k < CW_NCH; k++)
@@ -133,6 +159,7 @@ static uint32_t in_key(uint32_t scale, uint32_t deg, uint32_t type)
 
 int main(void)
 {
+    cw_init(&osc), osc.envk = .5f, osc_t = 0;
     static const uint8_t CHORDY[] = {ST_DEEP, ST_DUB, ST_GROOVE, ST_HOUSE, ST_TRIP};
     uint32_t i, k, s;
     char b[32];
@@ -143,7 +170,7 @@ int main(void)
         for (i = 0; i < 4u; i++)
             CHECK(TK_CW_CHORDS[k][i] == cw_chords[k][i], "chord %u voice %u differs", k, i);
         CHECK(TK_CW_CC(k) == (uint32_t)cw_cc_for_chord((int)k), "CC for chord %u", k);
-        CHECK(cw_chord_of((uint16_t)(TK_CW_CC(k) << 3)) == (int)k, "CC %u lands on chord %u", TK_CW_CC(k), k);
+        CHECK(cw_near(TK_CW_CC(k) << 3, cw_cc, CW_CHORDS) == (int)k, "CC %u lands on chord %u", TK_CW_CC(k), k);
     }
 
     sim_init(4242);
@@ -278,10 +305,11 @@ int main(void)
         CHECK(n_on > 20u, "the NTS-1 plays chords (%u)", n_on);
         CHECK(n_on >= a_chords, "every chord step the Nyx plays as a chord reaches the NTS-1 (%u of %u)", n_on, a_chords);
         CHECK(alt_wrong == 0u, "the NTS-1's ALT holds the right chord at every root (%u wrong)", alt_wrong);
-        CHECK(n_cc < n_on, "CC 55 only when the chord changes (%u CC for %u chords)", n_cc, n_on);
-        CHECK(n_cc_bad == 0u && n_other == 0u, "only CC 55 values TAKT knows (%u bad, %u other)", n_cc_bad, n_other);
+        CHECK(n_knob == 0u, "knob B stays the player's (moved %u times)", n_knob);
+        CHECK(min_gap >= 44u * 256u * 5u, "the code's values come 6 ms apart (%u samples)", min_gap);
+        CHECK(n_cc_bad == 0u && n_other == 0u, "no SHAPE, nothing unknown (%u, %u)", n_cc_bad, n_other);
         CHECK(n_fx > 0u && n_fxhigh == 0u, "NTS-1 MOVES: the effects drift, never too wet (%u, %u high)", n_fx, n_fxhigh);
-        CHECK(n_moves > 0u && n_jump == 0u, "NTS-1 MOVES: SHAPE glides a step at a time (%u moves, %u jumps)", n_moves,
+        CHECK(n_moves > 0u && n_jump == 0u, "NTS-1 MOVES: CUTOFF glides a step at a time (%u moves, %u jumps)", n_moves,
               n_jump);
         CHECK(n_overlap == 0u, "one note at a time (%u overlaps)", n_overlap);
         CHECK(root_off_ok == root_off_n && root_off_n > 0u, "octave %+d from SYN A (%u of %u)", OCTS[k], root_off_ok,
@@ -289,6 +317,54 @@ int main(void)
     }
     oct_want = 0;
     ui_nts_set(3, 0);
+
+    /* 5a. with the Nyx, in every genre it has a part */
+    for (k = 0; k < TK_NSTYLE; k++) {
+        uint32_t g = 0, wr = 0, least = 999;
+        for (i = 0; i < 8u; i++) {
+            reset_counts();
+            ui_style(k);
+            sq.k.l[0].energy = 55;
+            play_bars(16, 2);
+            g += n_on, wr += alt_wrong, least = n_on < least ? n_on : least;
+        }
+        printf("WITH NYX %-9s %4.2f chords a bar, the emptiest 16 bars %u\n", TK_STYLE_NAME[k], g / 128., least);
+        CHECK(least >= 2u && wr <= g / 100u, "%s: the NTS-1 has a part (%u in 16 bars, %u wrong)", TK_STYLE_NAME[k], least, wr);
+    }
+    /* 5b. ALONE: chords, single notes and bass from both lines; every sound of AUTO comes up; the sound set by hand */
+    {
+        uint32_t tot[8] = {0}, sn = 0;
+        sq.nts_alone = 1;
+        for (k = 0; k < TK_NSTYLE; k++) {
+            uint32_t g = 0, b0 = 0, s0 = 0, c0 = 0, wr = 0, kn = 0, ov = 0;
+            for (i = 0; i < 8u; i++) {
+                reset_counts();
+                ui_style(k);
+                sq.k.l[0].energy = sq.k.l[1].energy = 70;
+                play_bars(16, 2);
+                g += n_on, b0 += n_bass, s0 += n_single, wr += alt_wrong, kn += n_knob, ov += n_overlap;
+                for (c0 = 0; c0 < 8u; c0++)
+                    tot[c0] += n_snd[c0];
+            }
+            printf("ALONE %-9s %5.1f notes a bar: chords %4.1f, single %4.1f, bass %4.1f\n", TK_STYLE_NAME[k], g / 128.,
+                   (g - b0 - s0) / 128., s0 / 128., b0 / 128.);
+            CHECK(g >= 128u && b0 > 20u, "ALONE %s: enough to carry a set (%u notes, %u bass)", TK_STYLE_NAME[k], g, b0);
+            CHECK(wr <= g / 200u && kn == 0u && ov == 0u, "ALONE %s: %u wrong chords, knob %u, overlaps %u", TK_STYLE_NAME[k], wr, kn, ov);
+        }
+        printf("sounds on AUTO:");
+        for (i = 0; i < 8u; i++) {
+            printf(" %s %u", TK_SND_NAME[i + 1u], tot[i]);
+            CHECK(tot[i] > 0u, "AUTO plays every sound");
+        }
+        printf("\n");
+        sq.nts_alone = 0, sq.nts_snd = 6;
+        reset_counts();
+        play_bars(8, 2);
+        for (i = 0; i < 8u; i++)
+            sn += n_snd[i];
+        CHECK(osc.sound == 5, "NTS-1 SOUND VOX arrives (%d)", osc.sound);
+        sq.nts_snd = 0;
+    }
 
     /* 6. STOP leaves nothing on */
     sq.req_stop = 1;
@@ -360,7 +436,7 @@ int main(void)
             if ((n & 3u) == 0u)
                 sim_ui(sim_ms += 23);
         }
-        CHECK(n_on >= 10u && others == 0u && types[CW_MIN7] == n_cc && n_cc == n_on && alt == TK_CW_CC(CW_MIN7),
+        CHECK(n_on >= 10u && others == 0u && types[CW_MIN7] + 1u >= n_on && alt_wrong == 0u,
               "SYNTH LEARN NTS-1: %u minor 7ths, nothing else (%u other)", n_on, others);
     }
     ui_glo_change(G_SLEARN, -3);
@@ -368,10 +444,14 @@ int main(void)
 
     /* 10. SAVE keeps it */
     ui_nts_set(5, -2);
+    sq.nts_alone = 1, sq.nts_snd = 8;
     CHECK(ui_save() == 0, "save");
+    sq.nts_alone = 0, sq.nts_snd = 0;
     ui_nts_set(0, 0);
     CHECK(ui_load() == 0 && ui_nts_ch() == 5u && ui_nts_oct() == -2, "NTS-1 CH 5, octave -2 kept through SAVE (%u %d)",
           ui_nts_ch(), (int)ui_nts_oct());
+    CHECK(sq.nts_alone == 1u && sq.nts_snd == 8u, "PART and SOUND kept");
+    sq.nts_alone = 0, sq.nts_snd = 0;
     ui_nts_set(0, 0);
     ui_save();
 
@@ -393,7 +473,34 @@ int main(void)
     if (rec)
         fclose(rec), rec = 0;
     printf("busiest with NTS-1: MIDI queue peak %u bytes, drops %u\n", mo.peak_q, mo.drops);
-    CHECK(mo.peak_q <= 30u && mo.drops == 0u, "the MIDI queue stays short (%u)", mo.peak_q);
+    CHECK(mo.peak_q <= 36u && mo.drops == 0u, "the MIDI queue stays short (%u)", mo.peak_q);
+
+    /* 12. REC: the NTS-1's own track, new lines and chords from the keys: each note has its chord */
+    sq.req_stop = 1;
+    play_bars(1, 2);
+    rc_enter();
+    for (k = 0, i = 0; k < 40u; k++) {
+        if (k % 4u == 0u) {
+            rc.gstyle = (uint8_t)(k / 4u);
+            rc_gen_line(RL_NTS);
+        }
+        if (k == 1u)
+            sq.req_start = 1;
+        if (k % 4u == 2u) {                         /* a key: the note sounds now, its chord code goes with it */
+            uint32_t f = plat_lock();
+            rc_live_on(RL_NTS, sq.now_q8, 50u + k % 7u, 0, 100, 0, k % CW_NCH);
+            plat_unlock(f);
+            play_bars(1, 2);
+            rc_live_off(RL_NTS, sq.now_q8);
+        }
+        reset_counts();
+        play_bars(3, 2);
+        i += n_on;
+        CHECK(alt_wrong == 0u && n_knob == 0u && n_overlap == 0u, "REC line %u: %u wrong chords, knob %u, overlaps %u", k,
+              alt_wrong, n_knob, n_overlap);
+    }
+    printf("REC: %u notes on the NTS-1's own track\n", i);
+    CHECK(i > 40u, "REC: the NTS-1 plays");
 
     printf(fails ? "nts_test: %u FAILED\n" : "nts_test: all passed\n", fails);
     return fails != 0;

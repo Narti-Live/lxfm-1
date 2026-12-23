@@ -163,11 +163,11 @@ int main(void)
             {   /* the NTS-1's chords: CC 55 values */
                 uint32_t k;
                 for (i = 0; i < En; i++)
-                    if (E[i].st == 0xB2u && E[i].d1 == 55u)
+                    if (E[i].st == 0xB2u && E[i].d1 == 55u && E[i].d2 && E[i].d2 != 127u)
                         for (k = 0; k < CW_NCH; k++)
                             if (E[i].d2 == TK_CW_CC(k)) {
                                 nch++;
-                                nmaj += k == CW_MAJOR || k == CW_MAJ7 || k == CW_DOM7;
+                                nmaj += k == CW_MAJOR || k == CW_MAJ7 || k == CW_DOM7 || k == CW_MAJ9;
                             }
             }
             for (i = 0; i < 128u; i++)

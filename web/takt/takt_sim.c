@@ -245,11 +245,13 @@ EXPORT uint32_t sim_knob(uint32_t i)
     case 16: return ui_nts_ch();
     case 17: return sq.rec; case 18: return rc.syn; case 19: return rc.p.len[rc.syn]; case 20: return rc.slot;
     case 21: return rc.gstyle;
+    case 22: return sq.nts_alone && !sq.rec;
     default: return 0;
     }
 }
 EXPORT void sim_edge(uint32_t ticks) { tt_edge(ticks); }
 EXPORT void sim_nts(uint32_t ch) { ui_nts_set(ch <= 16u ? ch : 0u, ui_nts_oct()); }   /* the page: NTS-1 CHORDS on / off */
+EXPORT void sim_alone(uint32_t on) { sq.nts_alone = on != 0u; }   /* the page: only the DRM1 and the NTS-1 */
 EXPORT void sim_now(uint32_t s)                    /* the sample being heard now */
 {
     sim_now_s = s;

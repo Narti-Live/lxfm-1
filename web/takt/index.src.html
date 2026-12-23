@@ -86,7 +86,7 @@ select{background:#1b1c1e;color:var(--print);border:1px solid #3a3b3f;border-rad
 <div id="scroller" aria-label="scroll the page"><div class="th"></div></div>
 <main>
 <header>
-  <h1>TAKT <span style="font-size:15px;letter-spacing:.2em;color:var(--print2)">1.2.2</span></h1>
+  <h1>TAKT <span style="font-size:15px;letter-spacing:.2em;color:var(--print2)">1.3</span></h1>
   <div class="sub">The FM-1 firmware's own sequencer and tuner, running in your browser: a Vermona DRM1-style kit, an analog-style SYN A and a 303-style SYN B.</div>
 </header>
 
@@ -108,13 +108,14 @@ select{background:#1b1c1e;color:var(--print);border:1px solid #3a3b3f;border-rad
 </div>
 
 <section class="panel">
-  <h2>BROWSER SOUND (NOT PART OF THE FIRMWARE): DRM1-STYLE DRUMS · SYN A NYX-STYLE · SYN B T-8 / 303-STYLE · NTS-1 CHORDS</h2>
+  <h2>BROWSER SOUND (NOT PART OF THE FIRMWARE): DRM1-STYLE DRUMS · SYN A NYX-STYLE · SYN B T-8 / 303-STYLE · NTS-1: THE REAL CHORDWAVE 2</h2>
   <div class="sliders" id="snd"></div>
   <div class="opts">
     <label>303 wave <select id="wave"><option value="sawtooth">saw</option><option value="square">square</option></select></label>
     <label>Tuner listens to <select id="tunein"><option value="synth">the page's synth in focus</option><option value="mic">microphone (a real synth)</option><option value="off">nothing</option></select></label>
     <label><input type="checkbox" id="driftOn"> the page's synths drift</label>
-    <label><input type="checkbox" id="ntsOn" checked> NTS-1 chords on channel 3 (GLO → NTS-1 CHORDS)</label>
+    <label><input type="checkbox" id="ntsOn" checked> NTS-1 on channel 3 (GLO → NTS-1 CHORDS)</label>
+    <label><input type="checkbox" id="aloneOn"> only DRM1 + NTS-1 (GLO → NTS-1 PART: ALONE)</label>
     <label id="midiwrap" hidden>MIDI out <select id="midiout"><option value="">none</option></select></label>
     <label id="mutewrap" hidden><input type="checkbox" id="mutebrowser"> silence browser sound while MIDI out is on</label>
   </div>
@@ -132,15 +133,16 @@ select{background:#1b1c1e;color:var(--print);border:1px solid #3a3b3f;border-rad
     <div><b>4</b> T-8 delay in time: GLO → CLOCK OUT → <b>CLOCK ONLY</b> (tempo without start / stop, so the T-8's own pattern stays still), and on the T-8: MENU → dSyn ON. ON also sends start and stop.</div>
     <div><b>5</b> Tuner: Nyx audio out → a <b>mono</b> 3.5 mm cable → FM-1 MIDI IN. Start with the Nyx's volume low and raise it until the tuner shows a note. A stereo cable won't work. Let the Nyx warm up 10 minutes. Vibrato and reverb MIX to zero. Tune <b>OSC 1 alone</b> (OSC 2 LVL at 0) with TUNE, then <b>OSC 2 alone</b> (OSC 1 LVL at 0) with DTN. An octave off counts as in tune. WRONG NOTE or UNSTEADY with both oscillators up means OSC 2 is fighting OSC 1. The MIDI IN loads the signal, so don't send the same Nyx output to the PA at the same time: use a mixer aux send, or re-patch after tuning.</div>
     <div><b>5a</b> NYX FILTER (GLO → SYNTH MOVES): one patch cable on the Nyx, <b>MOD → CUT</b>. TAKT sends the mod wheel (CC 1) and the Nyx's MOD jack opens the filter over where its CUTOFF knob sits: with SYN A's energy, breathing over 16 bars (in a CLASSIC breakdown: closed, opening through the build-up, wide on the drop). FILTER RANGE sets how far.</div>
-    <div><b>5b</b> NTS-1 MOVES (GLO → SYNTH MOVES, on by default): TAKT slowly turns the NTS-1's SHAPE (CC 54, the CHORDWAVE table) over 32 bars, its CUTOFF (CC 43) with SYN A's energy, breathing over 64 bars, and lets the DELAY's feedback and mix (CC 31, 33) and the REVERB's mix (CC 36) drift over 40, 56 and 72 bars. LOW, MID or HIGH sets how far; OFF leaves the knobs to you. The delay's time is always yours. The chord stays, the sound moves.</div>
+    <div><b>5b</b> NTS-1 MOVES (GLO → SYNTH MOVES, on by default): TAKT moves the NTS-1's own CUTOFF (CC 43) with SYN A's energy, breathing over 64 bars, and lets the DELAY's feedback and mix (CC 31, 33) and the REVERB's mix (CC 36) drift over 40, 56 and 72 bars. LOW, MID or HIGH sets how far. The delay's time and both CHORDWAVE knobs are always yours.</div>
     <div><b>5f</b> TENSION: hold <b>SEQ</b> and turn <b>K2</b> (on a computer: hold Shift and turn K2). It gets there by itself, 16 bars up, 8 bars back: the bass thins to its anchors, SYN A fills in and rings longer, the percussion thickens, the open hats close, the filters open a little. No riser, no roll, and the kick never changes. Turn it back to 0 and everything returns.</div>
     <div><b>5g</b> SLOW EVOLVE (GLO → SOUND, on by default): every 16 bars one small detail changes, a percussion hit a 16th later, a ghost, a hat, a note's length. After four it goes back the same way, home after 128 bars. Never the kick, the snare, the clap or a pitch. A pattern you make or change yourself becomes the new home.</div>
-    <div><b>5c</b> PITCH CELLS (HYPNO, PEAK, MINIMAL, GROOVE, sometimes DUB): a new SYN A line may leave the scale for a few pitches, sometimes one, often two or three, with the minor 2nd, the tritone or the flat 9th: ONE TONE, ROOT + FIFTH, FLAT 2, TRITONE, DIMINISHED, FLAT 9, TT + 5, PHRYGIAN 4. Both lines play it; the screen names it. From 35 % synth energy the NTS-1 adds the set's own dissonant chord on its root (FLAT 2, TRITONE, FLAT 9: CHORDWAVE 1.1); the rest of the time it holds the bare tone. The groove, the space and the filter carry the track, not a tune.</div>
+    <div><b>5c</b> PITCH CELLS (HYPNO, PEAK, MINIMAL, GROOVE, sometimes DUB): a new SYN A line may leave the scale for a few pitches, sometimes one, often two or three, with the minor 2nd, the tritone or the flat 9th: ONE TONE, ROOT + FIFTH, FLAT 2, TRITONE, DIMINISHED, FLAT 9, TT + 5, PHRYGIAN 4. Both lines play it; the screen names it. From 35 % synth energy the NTS-1 adds the set's own dissonant chord on its root (FLAT 2, TRITONE, FLAT 9); the rest of the time it holds the bare tone. The groove, the space and the filter carry the track, not a tune.</div>
     <div><b>5e</b> HOUSE (black key 5): the house room for the techno crowd. Each new drum pattern leans one way, shown on the screen: <b>JACK HOUSE</b> (Chicago: rimshots, organ stabs in 3-3-2, the off-beat bass), <b>DEEP HOUSE</b> (minor 9ths held or pushed a 16th early, congas, a clave, a chunky bass with a passing note), <b>DUB HOUSE</b> (one stab and its echoes, long round bass, rims and claps thrown into the delay), <b>HYPNOTIC HOUSE</b> (one chord, a rolling bass between the kicks, loops of 5 and 7). The off-beat open hat drives it; the clap sits a few ms behind the kick; the chords and the bass move together on a progression of 1, 2 or 4 chords, and a new SYN A line brings a new progression with a new bass. K1 brings the layers: under 20 % kick and open hat, 20-40 % clap, feel hats, first percussion, 40-70 % shaker and the rest, from 70 % the ride, extra claps, push kicks. Open at 50-60 %, peak at 80-100 %.</div>
     <div><b>5d</b> GIG BREAKDOWN STYLE (GLO → GIG): <b>STRIPS</b> (default) takes one part out for BREAKDOWN BARS (2, 4 or 8): the hats, next time the bass, then the kick (4 bars at most), at the same energy, back on the one. No riser, no build-up. <b>CLASSIC</b>: the kick out for 8, 16 or 32 bars, a build-up, a drop.</div>
     <div><b>5b</b> ACID MOVES (in a GIG): the T-8 takes no controller messages, so TAKT shapes its accents and slides through the night, and the screen tells you when to ride its CUTOFF. Set the T-8's bass accent (b ACC in its menu) high.</div>
     <div><b>4a</b> T-8 SIDECHAIN (GLO → SYNTHS, OFF until set): the T-8's bass ducks on the DRM1's kick. On the T-8: MENU → rhyCh → 11 (its rhythm channel), turn its BD LEVEL to 0, set SC (side chain depth) and SC trigger source = bd, and SC ducking on the bass. On the FM-1: T-8 SIDECHAIN → CH 11. Every DRM1 kick that plays (not a muted, killed or breakdown one) is sent to the T-8's silent BD at the same moment.</div>
-    <div><b>5c</b> NTS-1 CHORDS (GLO → SYNTHS, OFF until you set it): load the <b>CHORDWAVE</b> oscillator onto the Korg NTS-1 (mk1) and pick it as its OSC. Set GLO NTS-1 CHORDS to its channel (3 is free; TAKT skips channels the other synths or the drums use). Then every chord step SYN A plays also goes to the NTS-1 as a full chord, up to four notes, dark colours only (no major chords): in the key and scale for HYPNO, PEAK, MINIMAL, ELECTRO, BREAKS and TRIP; DUB, DEEP, HOUSE and GROOVE move one fixed shape in parallel (dub chord, minor 9th, minor 7th), the dub-stab way. TAKT sets the chord type with the NTS-1's ALT knob (CC 55); you play the SHAPE knob to sweep the wavetable. The NTS-1 has no MIDI THRU and the Nyx has none either, so feed it from a <b>MIDI thru box</b> (FM-1 → thru box → DRM1, T-8, Nyx, NTS-1). Check it with GLO → SYNTH LEARN → NTS-1: a minor 7th chord each beat.</div>
+    <div><b>5c</b> NTS-1 CHORDS (GLO → SYNTHS): load the <b>CHORDWAVE 2</b> oscillator onto the Korg NTS-1 (mk1), pick it as its OSC, set the NTS-1's EG type to <b>OPEN</b> (CHORDWAVE has its own envelope) and stay on the OSC page. <b>Knob A: WAVE</b>, dark to bright. <b>Knob B: ENVELOPE</b>, left a short pluck, middle the dub stab, right a slow pad; attack, decay and filter in one. TAKT tells it the chord in a code your hand can't turn, so both knobs stay yours. Dark colours only: minor 7ths, 9ths, 11ths, the open dub chord, suspended and stacked fourths; every 16 bars a track may lean to a relative of its chord. A line without chords gets one long chord every two bars.</div>
+    <div><b>5c</b> NTS-1 SOUND (GLO → SYNTHS): <b>AUTO</b> gives each new track another of the genre's four sounds; or choose: DUB, POLY (pulse, sub and chorus), BRASS, STRING, WAVE (8-bit wavetables), VOX, GLASS, METAL. NTS-1 PART: <b>ALONE</b> is for playing with only the DRM1 and the NTS-1: it plays both synths' lines, chords, single notes and bass (a note under E2 is a bass with its own sub), and the chord before rings on over the bass.</div>
     <div><b>6</b> No notes, or wrong ones: GLO → CABLE TEST ON. Try JACK POLARITY B first, then JACK EDGE and JACK LEVEL, until every beat lands.</div>
   </div>
 </section>
@@ -203,7 +205,7 @@ select{background:#1b1c1e;color:var(--print);border:1px solid #3a3b3f;border-rad
 
 <script>
 "use strict";
-const WASM_B64="__WASM__";
+const WASM_B64="__WASM__", OSC_B64="__OSC__";
 const FS=44100, LOOK=0.12;
 const DIVN=["1/32","1/16T","1/16","1/8T","1/8","1/4T","1/4","1/2"], DIVT=["1/32T","1/16T","1/16T","1/8T","1/8T","1/4T","1/4T","1/2T"];
 const WHITE=[0,2,4,6,7,9,11,12,14,16,18,19,21,23,24,26];
@@ -223,7 +225,7 @@ const $=id=>document.getElementById(id);
 async function boot(){
   const bin=Uint8Array.from(atob(WASM_B64),c=>c.charCodeAt(0));
   const {instance}=await WebAssembly.instantiate(bin,{});
-  X=instance.exports; mem=X.memory;
+  X=instance.exports; mem=X.memory; await bootNts();
   const fl=new Uint8Array(mem.buffer,X.sim_flash(),X.sim_flash_size());
   let saved=null; try{saved=localStorage.getItem("takt_flash")}catch(e){}
   if(saved&&saved.length){const b=Uint8Array.from(atob(saved),c=>c.charCodeAt(0)); if(b.length===fl.length) fl.set(b); else fl.fill(255);} else fl.fill(255);
@@ -254,6 +256,7 @@ function pump(){
     for(let i=0;i<n;i++) midiEvent(t0+T[i]/256/FS, P[i]>>>0, dch, ach, bch);
     X.sim_ev_clear();
   }
+  ntsPump(X.sim_samples()/FS+t0);
 }
 function midiEvent(t,p,dch,ach,bch){
   const cin=p&15, st=(p>>>8)&255, d1=(p>>>16)&127, d2=(p>>>24)&127;
@@ -266,59 +269,59 @@ function midiEvent(t,p,dch,ach,bch){
   const ch=st&15, ty=st&0xF0;
   const on=ty===0x90&&d2>0, off=ty===0x80||(ty===0x90&&d2===0);
   if(ch===dch&&on) drum(d1,d2/127,t);
+  else if((ch===bch||ch===ach)&&X.sim_knob(22)) return;   /* NTS-1 ALONE: the others are not there */
   else if(ch===bch){ if(on) bassOn(d1,d2,t); else if(off) bassOff(d1,t); }
   else if(ch===ach){ if(on) synAOn(d1,d2,t); else if(off) synAOff(d1,t); }
   else if(ch===nch){ if(on) ntsOn(d1,d2,t); else if(off) ntsOff(d1,t); else if(ty===0xB0) ntsCC(d1,d2,t); }
 }
-/* ---------------- sound: the NTS-1 with CHORDWAVE, a dark wavetable pad (each chord note a voice), through a
-   dotted-8th dub delay */
-let nch=-1, ntsBus, ntsVoices=[], ntsWave;
+/* ---------------- sound: the NTS-1. The real CHORDWAVE 2 code (its own wasm), then the NTS-1's filter (CC 43) and a
+   dotted-8th dub delay (CC 31, 33) */
+let nch=-1, ntsBus, ntsIn, ntsFlt, OSC=null, ntsQ=[], ntsAt=0;
+async function bootNts(){
+  const {instance}=await WebAssembly.instantiate(Uint8Array.from(atob(OSC_B64),c=>c.charCodeAt(0)),{});
+  OSC=instance.exports;
+}
 function initNts(){
-  const re=new Float32Array(16),im=new Float32Array(16);
-  for(let h=1;h<16;h++) im[h]=(h%2?1:.55)/Math.pow(h,1.25)*(h>6?.6:1);
-  ntsWave=ctx.createPeriodicWave(re,im);
   ntsBus=ctx.createGain(); ntsBus.gain.value=S.nts;
+  ntsIn=ctx.createGain(); ntsFlt=filt("lowpass",3000,.6); ntsIn.connect(ntsFlt); ntsFlt.connect(ntsBus);
   const dl=ctx.createDelay(2), fb=ctx.createGain(), wet=ctx.createGain(), lp=filt("lowpass",2200,.5), hp=filt("highpass",300,.5);
   fb.gain.value=.42; wet.gain.value=.35;
   ntsBus.connect(master); ntsBus.connect(dl); dl.connect(lp); lp.connect(hp); hp.connect(fb); fb.connect(dl); hp.connect(wet); wet.connect(master);
   window._ntsDelay=dl; window._ntsFb=fb; window._ntsWet=wet;
+  OSC.osc_boot(ctx.sampleRate); OSC.osc_knob(0,S.wavek); OSC.osc_knob(1,S.envk);
 }
-/* NTS-1 MOVES: CC 43 (CUTOFF) moves the filter around its knob, CC 54 (SHAPE) the wavetable's brightness and width */
-let ntsCut=64, ntsShape=64, ntsChord=6;
-/* CC 55 (ALT): the chord, as CHORDWAVE 1.1 plays it; a single note gets its doubled root and an octave */
-const NTS_CH=[[0],[0,7,12],[0,3,7,12],[0,4,7,12],[0,2,7,12],[0,5,7,12],[0,3,7,10],[0,4,7,11],[0,4,7,10],[0,3,6,10],[0,3,10,14],[0,7,10,15],[0,7,13],[0,6,12],[0,10,13]];
-function ntsChordOf(cc){const x=cc*8*12,z=Math.min(11,x>>10);return (x&1023)>=768?(z===1?12:z===9?13:z===6?14:z):z}
-function ntsCutHz(){return S.ntscut*Math.pow(2,(ntsCut-64)/30)}
 function ntsCC(d1,d2,t){
-  if(d1===43){ntsCut=d2;for(const v of ntsVoices) if(!v.rel) v.f.frequency.setTargetAtTime(ntsCutHz(),t,.2)}
-  else if(d1===55) ntsChord=ntsChordOf(d2);
-  else if(d1===54){ntsShape=d2;for(const v of ntsVoices) if(!v.rel){v.f.Q.setTargetAtTime(.7+ntsShape/40,t,.2);v.o.forEach((x,i)=>x.detune.setTargetAtTime((i&1?1:-1)*(3+ntsShape/5),t,.3))}}
+  if(d1===43) ntsFlt.frequency.setTargetAtTime(Math.min(18000,40*Math.pow(2,d2/127*9)),t,.1);
+  else if(d1===55) ntsQ.push([t,2,d2]);
   else if(d1===31&&window._ntsFb) window._ntsFb.gain.setTargetAtTime(Math.min(.72,d2/127),t,.3);
   else if(d1===33&&window._ntsWet) window._ntsWet.gain.setTargetAtTime(d2/90,t,.3);
 }
 function ntsOn(n,vel,t){
-  if(!ntsBus) return;
-  if(window._ntsDelay) window._ntsDelay.delayTime.setValueAtTime(Math.min(1.9,60/Math.max(60,X.sim_knob(4))*.75),t);
-  const fc=ntsCutHz(),f=filt("lowpass",fc,.7+ntsShape/40),g=ctx.createGain(),dt=3+ntsShape/5;
-  const iv=NTS_CH[ntsChord].length>1?NTS_CH[ntsChord]:[0,0,12],a=vel/127*.2/Math.sqrt(iv.length);
-  const o=iv.flatMap(k=>[[-dt,k],[dt,k]]).map(([d,k])=>{const x=ctx.createOscillator();x.setPeriodicWave(ntsWave);x.frequency.setValueAtTime(mtof(n+k),t);x.detune.value=d+(Math.random()-.5)*4;x.connect(f);x.start(t);return x});
-  f.frequency.setValueAtTime(fc*2.2,t);f.frequency.setTargetAtTime(fc,t,.08);
-  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(a,t+.008);g.gain.setTargetAtTime(a*.55,t+.01,.25);
-  chain(f,g,ntsBus);
-  ntsVoices.push({o,f,g,n,rel:false});
-  if(ntsVoices.length>12){const v=ntsVoices.shift();try{v.o.forEach(x=>x.stop())}catch(e){}}
+  window._ntsDelay.delayTime.setValueAtTime(Math.min(1.9,60/Math.max(60,X.sim_knob(4))*.75),t);
+  ntsQ.push([t,1,n]);
 }
-function ntsOff(n,t){
-  for(const v of ntsVoices) if(!v.rel&&v.n===n){
-    v.rel=true;
-    if(v.g.gain.cancelAndHoldAtTime) v.g.gain.cancelAndHoldAtTime(t); else v.g.gain.cancelScheduledValues(t);
-    v.g.gain.setTargetAtTime(0,t,.09);v.o.forEach(o=>o.stop(t+.7));
-    setTimeout(()=>{ntsVoices=ntsVoices.filter(x=>x!==v)},(t-ctx.currentTime)*1000+900);
+function ntsOff(n,t){ntsQ.push([t,0,n])}
+/* the oscillator runs up to where the sequencer has been: one buffer after another, sample on sample */
+function ntsPump(until){
+  if(!OSC||!ntsIn) return;
+  const sr=ctx.sampleRate, now=Math.ceil(ctx.currentTime*sr);
+  if(ntsAt<now) ntsAt=now+Math.round(.01*sr);
+  const end=Math.min(Math.floor(until*sr),ntsAt+4096), n=end-ntsAt;
+  if(n<=0) return;
+  ntsQ.sort((a,b)=>a[0]-b[0]);
+  let at=0;
+  while(ntsQ.length&&Math.round(ntsQ[0][0]*sr)<end){
+    const e=ntsQ.shift(), p=Math.max(at,Math.round(e[0]*sr)-ntsAt);
+    if(p>at){OSC.osc_render(at,p-at);at=p}
+    if(e[1]===1)OSC.osc_on(e[2]);else if(e[1]===0)OSC.osc_off(e[2]);else OSC.osc_alt(e[2]);
   }
+  OSC.osc_render(at,n-at);
+  const b=ctx.createBuffer(1,n,sr); b.getChannelData(0).set(new Float32Array(OSC.memory.buffer,OSC.osc_buf(),n));
+  const s=ctx.createBufferSource(); s.buffer=b; s.connect(ntsIn); s.start(ntsAt/sr); ntsAt=end;
 }
 
 /* ---------------- sound: DRM1-style kit */
-const S={nts:.8,ntscut:1400,master:.7,drums:.85,bass:.38,syna:.45,kick:47,kdec:.55,cut:230,res:.38,env:.28,dec:.4,acc:.35,drive:.3,acut:650,adetune:0,bdetune:0};   /* (dark by default: a rumbling bass, a muted stab, not a squelch or a pluck) */
+const S={nts:.6,wavek:.4,envk:.45,master:.7,drums:.85,bass:.38,syna:.45,kick:47,kdec:.55,cut:230,res:.38,env:.28,dec:.4,acc:.35,drive:.3,acut:650,adetune:0,bdetune:0};   /* (dark by default: a rumbling bass, a muted stab, not a squelch or a pluck) */
 let noiseBuf, drumBus, bassBus, bassShaper, master, synABus, chokes={};
 function initAudio(){
   ctx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:"interactive"});
@@ -579,15 +582,16 @@ function buildKeys(){
   $("zones").innerHTML=`<span style="width:50%">NEW DRUM</span><span style="width:50%">MUTE DRUM</span>`;
 }
 function buildSound(){
-  const defs=[["master","Volume",0,1,.01],["drums","Drums",0,1.2,.01],["syna","SYN A level",0,1.2,.01],["acut","SYN A cutoff",150,5000,1],["nts","NTS-1 chords level",0,1.5,.01],["ntscut","NTS-1 cutoff (SHAPE)",300,6000,1],
+  const defs=[["master","Volume",0,1,.01],["drums","Drums",0,1.2,.01],["syna","SYN A level",0,1.2,.01],["acut","SYN A cutoff",150,5000,1],["nts","NTS-1 level",0,1.5,.01],["wavek","NTS-1 knob A: WAVE",0,1,.005],["envk","NTS-1 knob B: pluck - stab - pad",0,1,.005],
     ["adetune","SYN A out of tune (cents)",-60,60,1],["bass","SYN B (303) level",0,1.2,.01],["bdetune","SYN B out of tune (cents)",-60,60,1],
     ["kick","Kick tune Hz",38,62,1],["kdec","Kick decay",.2,1.2,.01],
     ["cut","303 cutoff",80,1500,1],["res","303 resonance",0,1,.01],["env","303 env mod",0,1,.01],["dec","303 decay",.08,1.2,.01],["acc","303 accent",0,1,.01],["drive","303 drive",0,1,.01]];
   const box=$("snd");
   for(const [k,l,a,b,s] of defs){const w=document.createElement("label");w.innerHTML=`${l}<input type="range" min="${a}" max="${b}" step="${s}" value="${S[k]}">`;
     const r=w.querySelector("input");r.addEventListener("input",()=>{S[k]=+r.value;if(!ctx)return;
-      if(k==="master")master.gain.value=S[k];if(k==="drums")drumBus.gain.value=S[k];if(k==="bass")bassBus.gain.value=S[k];if(k==="syna")synABus.gain.value=S[k];if(k==="nts")ntsBus.gain.value=S[k];if(k==="drive")setDrive()});box.appendChild(w)}
+      if(k==="master")master.gain.value=S[k];if(k==="drums")drumBus.gain.value=S[k];if(k==="bass")bassBus.gain.value=S[k];if(k==="syna")synABus.gain.value=S[k];if(k==="nts")ntsBus.gain.value=S[k];if(k==="drive")setDrive();if(k==="wavek")OSC.osc_knob(0,S[k]);if(k==="envk")OSC.osc_knob(1,S[k])});box.appendChild(w)}
   $("ntsOn").addEventListener("change",()=>{if(X)X.sim_nts($("ntsOn").checked?3:0)});
+  $("aloneOn").addEventListener("change",()=>{if(X)X.sim_alone($("aloneOn").checked?1:0)});
   $("tunein").addEventListener("change",async()=>{if($("tunein").value==="mic"&&!(await useMic())){$("tunein").value="synth";alert("No microphone access.")}curTune=-1});
   if(navigator.requestMIDIAccess){$("midiwrap").hidden=false;$("mutewrap").hidden=false;
     $("midiout").addEventListener("focus",askMidi,{once:true});$("midiout").addEventListener("pointerdown",askMidi,{once:true});
@@ -609,6 +613,7 @@ function frame(ms){
   for(const id in btnEls) btnEls[id].classList.toggle("on",!!led(+id));
   for(let i=0;i<27;i++) keyEls[i].classList.toggle("lit",!!led(14+i));
   for(const f of knobEls) f();
+  $("aloneOn").checked=!!X.sim_knob(22);
   showMode();
   requestAnimationFrame(frame);
 }

@@ -6,16 +6,16 @@
         "api" : "1.1-0",
         "dev_id" : 0,
         "prg_id" : 0,
-        "version" : "1.1-0",
+        "version" : "2.0-0",
         "name" : "CHORDWAV",
         "num_param" : 6,
         "params" : [
-            ["Table",       0,   7,  ""],
-            ["Voicing",     0,   3,  ""],
-            ["Detune",      0, 100, "%"],
-            ["Sweep",    -100, 100, "%"],
-            ["SweepTime",   0, 100, "%"],
-            ["Grit",        0,   2,  ""]
+            ["Sound",       0,   8,  ""],
+            ["Chord",       0,  21,  ""],
+            ["Voicing",     0,   4,  ""],
+            ["Chorus",   -100, 100, "%"],
+            ["Sub",      -100, 100, "%"],
+            ["Motion",   -100, 100, "%"]
           ]
     }
 }
