@@ -323,11 +323,15 @@ static uint32_t sq_late_q8(uint32_t v)
     tenth = tenth * 441u / 100u;                    /* in samples at 44.1 kHz (0.1 ms = 4.41 samples) */
     return (tenth > 9u ? tenth - 9u + j : j / 2u) << 8;
 }
+/* a drum's velocity as it goes out. MULTI cuts through everything on the DRM1, so it is played very softly: about a third,
+ * its accents still above its ghosts (the soundcheck and the learn page keep their full hit, to set levels by) */
+static uint32_t sq_dvel(uint32_t v, uint32_t vel) { return v == V_MULTI && vel ? 4u + vel * 3u / 10u : vel; }
 static void sq_drum(uint32_t v, uint32_t t, uint32_t vel, uint32_t open, uint32_t rat, uint32_t step_q8)
 {
     uint32_t note = open ? TK_NOTE_OPEN[v] : TK_NOTE[v], ch = (sq.k.dch - 1u) & 15u, i;
     if (v == V_KICK)
         sq.kick_tick = sq.tick + 1u;
+    vel = sq_dvel(v, vel);
     t += sq_late_q8(v);
     sq_push(t, EV_MSG, 0x90u | ch, note, vel);
     if (v == V_KICK)

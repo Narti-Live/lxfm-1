@@ -105,7 +105,7 @@ select{background:#1b1c1e;color:var(--print);border:1px solid #3a3b3f;border-rad
 <div id="scroller" aria-label="scroll the page"><div class="th"></div></div>
 <main>
 <header>
-  <h1>TAKT <span style="font-size:15px;letter-spacing:.2em;color:var(--print2)">1.5</span></h1>
+  <h1>TAKT <span style="font-size:15px;letter-spacing:.2em;color:var(--print2)">1.5.1</span></h1>
   <div class="sub">The FM-1 firmware's own sequencer and tuner, running in your browser: a Vermona DRM1-style kit, an analog-style SYN A and a 303-style SYN B.</div>
 </header>
 
@@ -427,18 +427,16 @@ function noise(t,dur){const s=ctx.createBufferSource();s.buffer=noiseBuf;s.start
 function vca(t,peak,dec,att=.001){const g=ctx.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(peak,t+att);g.gain.exponentialRampToValueAtTime(.0001,t+att+dec);return g}
 function filt(type,f,q=.7){const b=ctx.createBiquadFilter();b.type=type;b.frequency.value=f;b.Q.value=q;return b}
 function chain(...n){for(let i=0;i<n.length-1;i++) n[i].connect(n[i+1]);return n[n.length-1]}
-function metal(t,dur){const out=ctx.createGain();out.gain.value=.17;for(const f of [205.3,304.4,369.6,522.7,540,800]){const o=ctx.createOscillator();o.type="square";o.frequency.value=f;o.connect(out);o.start(t);o.stop(t+dur)}return out}
 function choke(group,t){const g=chokes[group];if(g){try{g.gain.cancelScheduledValues(t);g.gain.setTargetAtTime(0,t,.006)}catch(e){}chokes[group]=null}}
 /* Drum voices modelled on the Vermona DRM1 MKIV's eight analog channels: KICK (sine, pitch bend, attack click,
    a little drive), DRUM 1 / DRUM 2 (one oscillator with BEND, ATTACK click and NOISE: toms, congas), MULTI (three
    parallel oscillators, PITCH 2 / PITCH 3 detuned, bend, high-pass: cowbell / metallic perc), SNARE (two tuned
-   oscillators + snappy noise), HIHAT 1 / HIHAT 2 (metallic square clusters + noise; HH2 brighter, cymbal-like open),
+   oscillators + snappy noise), HIHAT 1 / HIHAT 2 (soft filtered noise, HH2 thinner),
    CLAP (noise bursts + tail). Closed hats choke their open note. */
 let drmDrive=null;
 function drmShaper(){if(drmDrive)return drmDrive;drmDrive=ctx.createWaveShaper();const n=1024,c=new Float32Array(n);for(let i=0;i<n;i++){const x=i/(n-1)*2-1;c[i]=Math.tanh(2.2*x)/Math.tanh(2.2)}drmDrive.curve=c;drmDrive.connect(drumBus);return drmDrive}
 function osc(type,f,t,dur){const o=ctx.createOscillator();o.type=type;o.frequency.setValueAtTime(f,t);o.start(t);o.stop(t+dur);return o}
 function click(t,v,f,B){chain(noise(t,.006),filt("bandpass",f,1.2),vca(t,v,.004),B)}
-function cluster(t,dur,fs,out){const m=ctx.createGain();m.gain.value=.16;for(const f of fs)osc("square",f,t,dur).connect(m);return m}
 function drum(note,v,t){
   const B=drumBus;
   switch(note){
@@ -466,17 +464,13 @@ function drum(note,v,t){
     for(let i=0;i<4;i++){const s=t+i*.009;g.gain.setValueAtTime(v*(i===3?2.2:1.7),s);g.gain.exponentialRampToValueAtTime(v*.08,s+.0075)}
     g.gain.setValueAtTime(v*1.4,t+.036);g.gain.exponentialRampToValueAtTime(.0001,t+.3);
     chain(noise(t,.34),filt("bandpass",1050,1.6),filt("highpass",650),g,B);break}
-  case 44: case 46:{ /* HIHAT 1: metallic cluster + noise, open chokes on closed */
-    const open=note===46;choke(1,t);const dur=open?.42:.05;
-    const g=vca(t,v*.75,open?.34:.04),m=ctx.createGain();
-    chain(cluster(t,dur+.05,[296,447,531,713,862,1043]),m);chain(noise(t,dur+.05),vca(t,.35,dur+.03),m);
-    chain(m,filt("highpass",7600,.9),filt("peaking",10500,1.4),g,B);
+  case 44: case 46:{ /* HIHAT 1: soft filtered noise, no metal in it; open chokes on closed */
+    const open=note===46;choke(1,t);const dur=open?.3:.045,g=vca(t,v*.15,dur,.002);
+    chain(noise(t,dur+.05),filt("highpass",5600,.6),filt("lowpass",9500,.6),g,B);
     if(open) chokes[1]=g;break}
-  case 49: case 51:{ /* HIHAT 2: brighter, thinner; open = a short cymbal */
-    const open=note===51;choke(2,t);const dur=open?.6:.035;
-    const g=vca(t,v*.6,open?.5:.03),m=ctx.createGain();
-    chain(cluster(t,dur+.05,[343,512,609,817,1007,1237]),m);chain(noise(t,dur+.05),vca(t,.5,dur+.03),m);
-    chain(m,filt("highpass",9000,.8),filt("peaking",12500,1),g,B);
+  case 49: case 51:{ /* HIHAT 2: the same, thinner and airier */
+    const open=note===51;choke(2,t);const dur=open?.4:.032,g=vca(t,v*.15,dur,.002);
+    chain(noise(t,dur+.05),filt("highpass",7600,.6),filt("lowpass",12500,.6),g,B);
     if(open) chokes[2]=g;break}
   default:{ const g=vca(t,v*.3,.05);chain(noise(t,.08),filt("bandpass",3000,2),g,B)}
   }
